@@ -42,11 +42,17 @@ export default {
   // Le worker decide s'il scanne selon l'heure de Paris (gere l'ete/hiver).
   async scheduled(controller, env, ctx) {
     const { h, m } = parisHourMinute(new Date());
+    const testAll = env.CRON_TEST_ALL === "1";
+
     // Ne scanner qu'a la première minute de l'heure cible (evite les doublons)
-    if (m > 1 || !SCAN_HOURS_PARIS.has(h)) return;
+    // Mode test : variable CRON_TEST_ALL = "1" -> scan a chaque invocation
+    if (!testAll && (m > 1 || !SCAN_HOURS_PARIS.has(h))) {
+      console.log(`skip: ${h}h${String(m).padStart(2, "0")} Paris (hors créneau)`);
+      return;
+    }
 
     const ok = await triggerGitHub(env);
-    console.log(`Scheduled scan ${h}h Paris: ${ok ? "OK" : "ECHEC"}`);
+    console.log(`Scheduled scan ${h}h${String(m).padStart(2, "0")} Paris: ${ok ? "OK" : "ECHEC"}`);
     if (!ok) {
       await notifyTelegram(
         env.TELEGRAM_BOT_TOKEN,
