@@ -4,6 +4,8 @@ state.json
 history.json
 top_tokens.json
 *.bak
+listener.log
+listener_err.log
 
 # Python
 __pycache__/
