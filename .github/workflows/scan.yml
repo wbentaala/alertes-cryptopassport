@@ -6,9 +6,9 @@ on:
   workflow_dispatch:        # lancement manuel ou via Worker possible
     inputs:
       top_n:
-        description: "Nombre de tokens a classer"
+        description: "Nombre de tokens selects a envoyer"
         required: false
-        default: "15"
+        default: "3"
 
 permissions:
   contents: read
@@ -33,19 +33,19 @@ jobs:
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: scan-state
+          name: cryptopassport-state
           path: .
 
       - name: Run scan
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python cryptopassport_tool.py --send --top "${{ inputs.top_n || '15' }}"
+        run: python cryptopassport_tool.py --send --top "${{ inputs.top_n || '3' }}"
 
       - name: Save state
         uses: actions/upload-artifact@v4
         with:
-          name: scan-state
+          name: cryptopassport-state
           path: |
             state.json
             history.json
