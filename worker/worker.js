@@ -1,0 +1,98 @@
+/**
+ * Cloudflare Worker — pont Telegram -> GitHub Actions
+ *
+ * Recoit les webhooks Telegram, verifie l'expediteur, et declenche
+ * le workflow GitHub Actions "scan.yml" quand l'utilisateur envoie "go".
+ * Le rapport est ensuite envoye a Telegram par l'Action elle-meme.
+ *
+ * Variables/Secrets a configurer dans le Worker (Cloudflare):
+ *   TELEGRAM_WEBHOOK_SECRET  (secret)  — token partage avec Telegram (setWebhook secret_token)
+ *   TELEGRAM_BOT_TOKEN       (secret)  — pour confirmer le lancement sur Telegram
+ *   TELEGRAM_ALLOWED_CHAT_ID (plain)   — ton chat ID autorise
+ *   GITHUB_TOKEN             (secret)  — fine-grained PAT, permission Actions: write
+ *   GITHUB_REPO              (plain)   — ex: wbentaala/alertes-cryptopassport
+ *   GITHUB_WORKFLOW          (plain)   — nom du fichier workflow (defaut: scan.yml)
+ *   GITHUB_REF               (plain)   — branche (defaut: main)
+ */
+
+const COMMANDS = new Set(["go", "/go", "scan", "/scan", "start"]);
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== "POST") {
+      return new Response("Method not allowed", { status: 405 });
+    }
+
+    // 1) Verifier que le webhook vient bien de Telegram (secret partage)
+    const secret = request.headers.get("x-telegram-bot-api-secret-token");
+    if (!env.TELEGRAM_WEBHOOK_SECRET || secret !== env.TELEGRAM_WEBHOOK_SECRET) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
+    let update;
+    try {
+      update = await request.json();
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+
+    const msg = update.message || update.edited_message;
+    if (!msg || !msg.text) {
+      return new Response("OK", { status: 200 });
+    }
+
+    // 2) Verifier que l'expediteur est autorise
+    const chatId = String(msg.chat.id);
+    if (chatId !== String(env.TELEGRAM_ALLOWED_CHAT_ID)) {
+      return new Response("OK", { status: 200 }); // ignorer silencieusement
+    }
+
+    const text = msg.text.trim().toLowerCase();
+
+    // 3) Si commande de scan -> declencher GitHub Actions
+    if (COMMANDS.has(text)) {
+      const ok = await triggerGitHub(env);
+      await notifyTelegram(env.TELEGRAM_BOT_TOKEN, chatId, ok
+        ? "🚀 Scan GitHub Actions lance, rapport dans ~1 minute..."
+        : "❌ Erreur au lancement du scan (voir logs Worker)");
+    }
+
+    // Telegram attend 200 rapidement
+    return new Response("OK", { status: 200 });
+  },
+};
+
+async function triggerGitHub(env) {
+  const workflow = env.GITHUB_WORKFLOW || "scan.yml";
+  const ref = env.GITHUB_REF || "main";
+  const url = `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${workflow}/dispatches`;
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "cryptopassport-worker",
+      },
+      body: JSON.stringify({ ref }),
+    });
+    return r.status === 204;
+  } catch {
+    return false;
+  }
+}
+
+async function notifyTelegram(botToken, chatId, text) {
+  if (!botToken) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text }),
+    });
+  } catch {
+    // silencieux
+  }
+}
