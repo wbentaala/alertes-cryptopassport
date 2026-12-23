@@ -474,6 +474,142 @@ def build_history_section(history: dict) -> str:
     return "\n".join(lines)
 
 
+def _fmt_ts(ts: str) -> str:
+    if ts == "live":
+        return "maintenant"
+    try:
+        return datetime.fromisoformat(ts).strftime("%d/%m %H:%M")
+    except (ValueError, TypeError):
+        return "?"
+
+
+def audit_rec(rec: dict, live_price=None) -> dict:
+    """Rejoue le vrai historique de prix depuis la reco et verifie la coherent."""
+    entry = rec.get("entry_price") or 0
+    snapshots = fetch_snapshots_since(rec["mint"], rec["recommended_at"])
+
+    true_high, true_low, current = entry, entry, entry
+    first_hit = {}          # "tp1"/"tp2"/"tp3" -> ts du premier atteinte
+    sl_ts = None
+    for ts, price in snapshots:
+        true_high = max(true_high, price)
+        true_low = min(true_low, price)
+        current = price
+        if price <= rec["sl"] and sl_ts is None:
+            sl_ts = ts
+        for key in ("tp1", "tp2", "tp3"):
+            lvl = rec.get(key)
+            if lvl and price >= lvl and key not in first_hit:
+                first_hit[key] = ts
+
+    # Prix courant = derniere observation (miroir de update_history)
+    if live_price:
+        current = live_price
+        true_high = max(true_high, live_price)
+        for key in ("tp1", "tp2", "tp3"):
+            lvl = rec.get(key)
+            if lvl and live_price >= lvl and key not in first_hit:
+                first_hit[key] = "live"
+
+    # --- Coherence : niveaux TP tries ? flags stockes vs realite ? ---
+    issues = []
+    tps = [rec[k] for k in ("tp1", "tp2", "tp3") if rec.get(k)]
+    if tps != sorted(tps):
+        issues.append("niveaux TP pas croissants (ancien bug tp_levels)")
+
+    recomputed = {k: (k in first_hit) for k in ("tp1", "tp2", "tp3")}
+    for k in ("tp1_hit", "tp2_hit", "tp3_hit"):
+        base = k.replace("_hit", "")
+        stored = bool(rec.get(k))
+        real = recomputed[base]
+        if stored != real:
+            issues.append(f"{k} stocke={stored} mais reel={real} "
+                          f"(prix {'atteint' if real else 'jamais atteint'} {fmt_price(rec.get(base))})")
+
+    # Order of events : SL avant les TP ?
+    event_order = []
+    if sl_ts:
+        event_order.append(("SL", sl_ts))
+    for k, ts in first_hit.items():
+        event_order.append((k.upper(), ts))
+    event_order.sort(key=lambda x: x[1])
+
+    return {
+        "rec": rec,
+        "true_high": true_high,
+        "true_low": true_low,
+        "current": current,
+        "first_hit": first_hit,
+        "sl_ts": sl_ts,
+        "recomputed": recomputed,
+        "event_order": event_order,
+        "pnl_pct": (current / entry - 1) * 100 if entry else None,
+        "mfe_pct": (true_high / entry - 1) * 100 if entry else None,
+        "mae_pct": (true_low / entry - 1) * 100 if entry else None,
+        "issues": issues,
+        "n_snapshots": len(snapshots),
+    }
+
+
+def audit_history(history: dict, price_map: dict = None) -> list:
+    price_map = price_map or {}
+    audits = []
+    for rec in history.get("recs", []):
+        live = price_map.get(rec["mint"])
+        if live is None and not rec.get("closed"):
+            live = fetch_price_dexscreener(rec["mint"])
+        audits.append(audit_rec(rec, live_price=live))
+    return audits
+
+
+def format_audit_report(audits: list) -> str:
+    lines = ["🔍 <b>AUDIT DE L'HISTORIQUE</b> — verification reco par reco", ""]
+    for a in audits:
+        rec = a["rec"]
+        status = rec.get("closed") or "OUVERT"
+        pnl = a["pnl_pct"]
+        lines.append(
+            f"<b>{rec.get('symbol')}</b> — reco le {_fmt_ts(rec['recommended_at'])} "
+            f"| entree {fmt_price(rec['entry_price'])} | score {rec.get('score')}"
+        )
+        lines.append(
+            f"   Statut: <b>{status}</b>"
+            + (f" ({rec.get('result_pct'):+.0f}%, {rec.get('result_r')}R)" if rec.get("closed") else "")
+            + (f" | maintenant {pnl:+.0f}%" if not rec.get("closed") and pnl is not None else "")
+        )
+        lines.append(
+            f"   TP1 {fmt_price(rec.get('tp1'))} | TP2 {fmt_price(rec.get('tp2'))} "
+            f"| TP3 {fmt_price(rec.get('tp3'))} | SL {fmt_price(rec.get('sl'))}"
+        )
+        lines.append(
+            f"   Reel depuis entree: haut {fmt_price(a['true_high'])} ({a['mfe_pct']:+.0f}%) "
+            f"| bas {fmt_price(a['true_low'])} ({a['mae_pct']:+.0f}%)"
+            f" | {a['n_snapshots']} snapshots"
+        )
+        # ce qui a vraiment ete touche
+        touched = []
+        for k in ("tp1", "tp2", "tp3"):
+            if k in a["first_hit"]:
+                touched.append(f"{k.upper()} le {_fmt_ts(a['first_hit'][k])}")
+        if a["sl_ts"]:
+            touched.append(f"SL le {_fmt_ts(a['sl_ts'])}")
+        lines.append("   Atteints: " + (", ".join(touched) if touched else "rien"))
+        if a["n_snapshots"] == 0:
+            lines.append("   ⚠️ Couverture snapshots nulle : le site n'a pas historise ce "
+                         "token — verification limitee au prix courant uniquement.")
+        elif a["n_snapshots"] < 5:
+            lines.append(f"   ⚠️ Peu de snapshots ({a['n_snapshots']}) : replay approximatif.")
+        if a["issues"]:
+            for iss in a["issues"]:
+                lines.append(f"   ⚠️ <b>Incoherence:</b> {iss}")
+        else:
+            lines.append("   ✅ coherent avec ce qui s'est passe")
+        lines.append("")
+    n_issues = sum(1 for a in audits if a["issues"])
+    lines.append(f"Resume: {len(audits)} recos auditees, {n_issues} avec incoherence.")
+    return "\n".join(lines)
+
+
 TIER_EMOJI = {"clean": "🟢", "caution": "🟡", "high": "🟠", "danger": "🔴"}
 
 
@@ -755,7 +891,43 @@ def main():
     p.add_argument("--export", default=os.path.join(
         os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
     p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
+    p.add_argument("--history", action="store_true",
+                   help="auditer l'historique des recommandations (coherence replay)")
+    p.add_argument("--history-only", action="store_true",
+                   help="audit de l'historique seul (sans scan ni envoi du selectif)")
+    p.add_argument("--reset-history", action="store_true",
+                   help="repart de zero : vide l'historique des recommandations")
     args = p.parse_args()
+
+    # Mode reset de l'historique (baseline propre avec le code corrige)
+    if args.reset_history:
+        history = load_history()
+        n = len(history.get("recs", []))
+        if n == 0:
+            print("[i] Historique deja vide.")
+            return
+        confirm = os.environ.get("CONFIRM_RESET") == "1"
+        if not confirm:
+            print(f"[!] Cela va supprimer {n} recommandation(s).")
+            print("    Relance avec la variable d'env CONFIRM_RESET=1 pour confirmer :")
+            print("    $env:CONFIRM_RESET=1; python cryptopassport_tool.py --reset-history")
+            return
+        save_history({"recs": []})
+        print(f"[+] Historique reinitialise ({n} recos supprimees).")
+        return
+
+    # Mode audit seul : pas de scan, juste verifier l'historique des recos
+    if args.history_only:
+        history = load_history()
+        if not history.get("recs"):
+            print("[i] Aucune recommandation enregistree pour l'instant.")
+            return
+        audits = audit_history(history)
+        report = format_audit_report(audits)
+        print(report)
+        if args.send:
+            send_telegram(report, config)
+        return
 
     print("[*] Recuperation des tokens depuis l'API CryptoPassport...")
     tokens = fetch_tokens(
@@ -823,6 +995,13 @@ def main():
         if stats["provisional"]:
             print("   ⚠ Echantillon faible — statistiques provisoires")
 
+    # Audit optionnel de l'historique (flag --history)
+    audit_report = None
+    if args.history:
+        audits = audit_history(history, price_map)
+        audit_report = format_audit_report(audits)
+        print("\n" + audit_report)
+
     if args.send:
         msg = build_telegram_message(picks, len(tokens), args.min_score,
                                      changes, history_section)
@@ -830,6 +1009,8 @@ def main():
         if pick:
             keyboard = build_pick_keyboard(pick.get("mint"))
         send_telegram(msg, config, keyboard=keyboard)
+        if audit_report:
+            send_telegram(audit_report, config)
 
     save_state(ranked)
     print(f"[+] Etat sauvegarde : {STATE_PATH}")
