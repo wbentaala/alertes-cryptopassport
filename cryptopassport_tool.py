@@ -476,38 +476,6 @@ def build_history_section(history: dict) -> str:
 
 TIER_EMOJI = {"clean": "🟢", "caution": "🟡", "high": "🟠", "danger": "🔴"}
 
-ADVICE_LABELS = [
-    (80, "Fort potentiel, risque maitrise - position moderee possible"),
-    (65, "Profil interet - a surveiller avant d'entrer"),
-    (50, "Potentiel limité - petite position seulement"),
-    (0, "Risque eleve - eviter ou position tres speculative"),
-]
-
-
-def advise(t: dict) -> str:
-    """Conseil d'investissement base sur le score et les metriques."""
-    score = t["score"]
-    label = next(lbl for threshold, lbl in ADVICE_LABELS if score >= threshold)
-
-    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
-    top10 = t.get("top10_pct")
-    warnings = []
-    if top10 is not None and top10 > 35:
-        warnings.append("concentration elevee du supply (top10 > 35%)")
-    if liq < 5000:
-        warnings.append("liquidite faible, sortie difficile")
-    if t.get("risk_tier") == "caution":
-        warnings.append("signaux de prudence detectes par le scanner")
-    if t.get("status") != "live":
-        warnings.append("token inactif, peu de trading recent")
-    if t.get("deployer_warning"):
-        warnings.append(t["deployer_warning"])
-
-    msg = label
-    if warnings:
-        msg += "\n   ⚠ " + "; ".join(warnings)
-    return msg
-
 
 def potential(t: dict) -> str:
     """Estimation du potentiel basee sur prix vs ATH et momentum."""
@@ -531,56 +499,149 @@ def fmt_price(v) -> str:
     return s + "$"
 
 
-def best_pick(tokens: list) -> dict:
-    """Meilleur token a acheter : score le plus eleve avec conditions minimales."""
+def tp_levels(t: dict) -> list:
+    """Take profits tries et croissants : +50%, retest ATH, 2x ATH."""
+    price = t.get("price_now") or t.get("price_usd")
+    ath = t.get("ath_price")
+    if not price:
+        return []
+    targets = {round(price * 1.5, 14)}            # +50%
+    if ath and ath > price:
+        targets.add(round(ath, 14))               # retest ATH
+        targets.add(round(ath * 2, 14))           # 2x ATH
+    if len(targets) < 3:
+        targets.add(round(price * 2, 14))
+        targets.add(round(price * 3, 14))
+    ordered = sorted(targets)[:3]
+    return [(f"TP{i + 1}", v) for i, v in enumerate(ordered)]
+
+
+def selective_picks(tokens: list, min_score: float, n: int) -> list:
+    """Tokens 'sur' : critères de sécurité + score minimum, les mieux notés."""
     eligible = [t for t in tokens
                 if t.get("status") == "live"
                 and t.get("risk_tier") in ("clean", "caution")
                 and (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) >= 5000
                 and (t.get("volume_h24") or 0) > 0
+                and t["score"] >= min_score
                 and not (t.get("deployer_warning") or "").startswith("createur marque SCAM")]
-    if not eligible:
-        return None
-    return max(eligible, key=lambda t: t["score"])
+    return sorted(eligible, key=lambda t: t["score"], reverse=True)[:n]
 
 
-def tp_levels(t: dict) -> list:
-    """Calcule les take profits : TP1 (+50%), TP2 (ATH), TP3 (2x ATH)."""
-    price = t.get("price_now") or t.get("price_usd")
+def positive_factors(t: dict) -> list:
+    """Points forts du token (pour la justification)."""
+    f = []
+    rs = t.get("risk_score")
+    if rs is not None and rs <= 15:
+        f.append(f"risque très faible ({rs}/100, tier {t.get('risk_tier')})")
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    if liq >= 50_000:
+        f.append(f"liquidité solide ({fmt_usd(liq)})")
+    elif liq >= 15_000:
+        f.append(f"liquidité correcte ({fmt_usd(liq)})")
+    holders = t.get("holders") or 0
+    if holders >= 1000:
+        f.append(f"{holders} holders (communauté établie)")
+    top10 = t.get("top10_pct")
+    if top10 is not None and top10 < 25:
+        f.append(f"supply bien réparti (top10 {top10:.0f}%)")
+    if t.get("lp_burned"):
+        f.append("LP brûlée (liquidité safe)")
+    if t.get("mint_revoked") and t.get("freeze_revoked"):
+        f.append("mint & freeze révoqués (supply fixe)")
+    mom = t.get("momentum") or 0
+    if mom >= 0.6:
+        f.append(f"momentum positif ({mom:.2f})")
+    pc = (t.get("metrics") or {}).get("price_change") or {}
+    ch24 = pc.get("24h")
+    if ch24 is not None and ch24 > 10:
+        f.append(f"tendance 24h haussière (+{ch24:.0f}%)")
+    if t.get("socials"):
+        f.append("présence sociale (twitter/site)")
+    if not t.get("deployer_warning"):
+        f.append("déployeur sans historique négatif")
+    return f
+
+
+def risk_factors(t: dict) -> list:
+    """Points de vigilance du token."""
+    r = []
+    if t.get("risk_tier") == "caution":
+        r.append("tier CAUTION (signaux de prudence du scanner)")
+    top10 = t.get("top10_pct")
+    if top10 is not None and top10 > 30:
+        r.append(f"concentration élevée (top10 {top10:.0f}%)")
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    if liq < 25_000:
+        r.append("liquidité modérée (slippage possible)")
+    if t.get("deployer_warning"):
+        r.append(t["deployer_warning"])
+    m = t.get("metrics") or {}
+    lvp = m.get("liq_vs_peak")
+    if lvp is not None and lvp < -30:
+        r.append(f"liquidité en baisse vs pic ({lvp:.0f}%)")
+    price = t.get("price_now") or t.get("price_usd") or 0
     ath = t.get("ath_price")
-    if not price:
-        return []
-    levels = [("TP1", price * 1.5)]
-    if ath and ath > price:
-        levels.append(("TP2", ath))
-        levels.append(("TP3", ath * 2))
-    else:
-        levels.append(("TP2", price * 2))
-        levels.append(("TP3", price * 3))
-    return levels
+    if price and ath and price < ath * 0.5:
+        r.append(f"prix -{(1 - price / ath) * 100:.0f}% vs ATH (momentum passé)")
+    return r
 
 
-def build_pick_section(t: dict) -> str:
-    lines = [
-        "🎯 <b>MEILLEUR CHOIX D'ACHAT</b>",
-        f"⭐ <b>{t.get('symbol')}</b> ({t.get('name') or t.get('symbol')}) "
-        f"— Score {t['score']}/100 | Momentum {t.get('momentum', 'n/a')}",
-        f"   Risque: {t.get('risk_tier', '?').upper()} ({t.get('risk_score')}/100) "
-        f"| Liq: {fmt_usd(t.get('real_liq_usd') or t.get('liquidity_usd'))} "
-        f"| Vol 24h: {fmt_usd(t.get('volume_h24'))} "
-        f"| Buys/Sells: {t.get('buys') or 0}/{t.get('sells') or 0}",
-    ]
+def build_justification(t: dict) -> str:
+    pos = positive_factors(t)
+    neg = risk_factors(t)
+    lines = ["💬 <b>POURQUOI :</b>"]
+    for x in pos[:4]:
+        lines.append(f"   ✅ {x}")
+    if not pos:
+        lines.append("   ✅ score global élevé")
+    for x in neg[:2]:
+        lines.append(f"   ⚠️ {x}")
+    return "\n".join(lines)
+
+
+def build_trade_plan(t: dict) -> str:
+    """Plan d'achat/vente par tranches (DCA + TP progressifs + SL)."""
     price = t.get("price_now") or t.get("price_usd")
-    if price:
-        lines.append(f"   💵 Prix actuel: {fmt_price(price)}")
-    for label, target in tp_levels(t):
-        pct = (target / price - 1) * 100 if price else 0
-        lines.append(f"   🎯 {label}: {fmt_price(target)} ({pct:+.0f}%)")
-    if price:
-        lines.append(f"   🛑 SL suggere: {fmt_price(price * 0.7)} (-30%)")
-    lines.append(f"   💡 {advise(t)}")
-    lines.append(f"   🔗 https://dexscreener.com/solana/{t.get('mint')}")
-    lines.append("")
+    if not price:
+        return ""
+    ath = t.get("ath_price")
+    sells = [30, 40, 30]
+    levels = tp_levels(t)
+    lines = ["📋 <b>PLAN :</b>",
+             f"   🟢 Achat 50% {fmt_price(price)} | 30% {fmt_price(price * 0.90)} (-10%) "
+             f"| 20% {fmt_price(price * 0.80)} (-20%)"]
+    for idx, (label, target) in enumerate(levels):
+        tag = " (ATH)" if (ath and abs(target - ath) < 1e-12) else ""
+        pct = (target / price - 1) * 100
+        last = idx == len(levels) - 1
+        sell_txt = "le solde" if last else f"{sells[idx]}%"
+        lines.append(f"   🎯 {label} {fmt_price(target)} ({pct:+.0f}%){tag} → vendre {sell_txt}")
+    sl = price * 0.7
+    lines.append(f"   🛑 SL {fmt_price(sl)} (-30%) → tout sortir")
+    if levels and levels[0][1] > sl:
+        rr = (levels[0][1] - price) / (price - sl)
+        lines.append(f"   📐 R/R TP1 ≈ {rr:.1f} | risquer ≤ 1-2% du portefeuille")
+    return "\n".join(lines)
+
+
+def build_token_block(t: dict, rank: int) -> str:
+    tier = t.get("risk_tier", "unknown")
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    top10 = t.get("top10_pct")
+    label = "🎯 <b>PICK #1 — MEILLEUR CHOIX</b>" if rank == 1 else f"🎯 <b>PICK #{rank}</b>"
+    lines = [
+        f"{label} {TIER_EMOJI.get(tier, '⚪')} <b>{t.get('symbol')}</b> "
+        f"({t.get('name') or t.get('symbol')})",
+        f"   Score <b>{t['score']}/100</b> | {str(tier).upper()} ({t.get('risk_score')}/100) "
+        f"| {t.get('status')} | 💧 {fmt_usd(liq)} | 👥 {t.get('holders') or 0} "
+        f"| Top10 {f'{top10:.0f}%' if top10 is not None else 'n/a'} "
+        f"| 📈 {potential(t)} | ⚡ {t.get('momentum', 'n/a')}",
+        build_justification(t),
+        build_trade_plan(t),
+        f"   🔗 https://dexscreener.com/solana/{t.get('mint')}",
+        "",
+    ]
     return "\n".join(lines)
 
 
@@ -594,45 +655,32 @@ def fmt_usd(v) -> str:
     return f"{v:.0f}$"
 
 
-def build_telegram_message(top: list, changes: list = None, history_section: str = "") -> str:
+def build_telegram_message(picks: list, analyzed: int, min_score: float,
+                           changes: list = None, history_section: str = "") -> str:
     now = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
     lines = [
-        f"🛡 <b>CryptoPassport — Top Tokens</b>",
-        f"📅 {now} | {len(top)} tokens classés",
+        "🛡 <b>CryptoPassport — Sélectif</b>",
+        f"📅 {now} | {analyzed} analysés → <b>{len(picks)}</b> qualifiés (score ≥ {min_score:g})",
         "",
     ]
     if history_section:
         lines.append(history_section)
     if changes:
         lines.append("📊 <b>Vs dernier scan</b>")
-        for c in changes[:10]:
+        for c in changes[:5]:
             lines.append(f"   {c}")
         lines.append("")
-    pick = best_pick(top)
-    if pick:
-        lines.append(build_pick_section(pick))
-        lines.append("─" * 20)
-        lines.append("")
-    for i, t in enumerate(top, 1):
-        tier = t.get("risk_tier", "unknown")
-        liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
-        top10 = t.get("top10_pct")
-        lines.append(
-            f"{TIER_EMOJI.get(tier, '⚪')} <b>{i}. {t.get('symbol', '?')}</b> "
-            f"({t.get('name') or t.get('symbol')})"
-        )
-        lines.append(
-            f"   Score: <b>{t['score']}/100</b> | Risque: {tier.upper()} "
-            f"({t.get('risk_score')}/100) | Statut: {t.get('status')}"
-        )
-        lines.append(
-            f"   💧 Liq: {fmt_usd(liq)} | 👥 Holders: {t.get('holders') or 0} "
-            f"| Top10: {f'{top10:.0f}%' if top10 is not None else 'n/a'} "
-            f"| 📈 {potential(t)}"
-        )
-        lines.append(f"   💡 {advise(t)}")
-        lines.append(f"   🔗 https://solscan.io/token/{t.get('mint')}")
-        lines.append("")
+
+    if not picks:
+        lines.append(f"😶 Aucun token ne passe les filtres aujourd'hui "
+                     f"(score ≥ {min_score:g} + critères de sécurité).")
+        lines.append("   Prochain scan automatique dans 2h.")
+    else:
+        for i, t in enumerate(picks, 1):
+            lines.append(build_token_block(t, i))
+            if i < len(picks):
+                lines.append("─" * 22)
+
     lines.append("⚠ <i>Ceci n'est pas un conseil financier. DYOR.</i>")
     return "\n".join(lines)
 
@@ -700,7 +748,10 @@ def main():
     p.add_argument("--phase", default=sc.get("phase"), help="migrated ou bonding_curve")
     p.add_argument("--min-liq", type=float, default=sc.get("min_liq_usd", 1000),
                    help="liquidite minimale en USD")
-    p.add_argument("--top", type=int, default=sc.get("top_n", 15))
+    p.add_argument("--top", type=int, default=sc.get("top_n", 3),
+                   help="nombre de tokens selects a envoyer")
+    p.add_argument("--min-score", type=float, default=sc.get("min_score", 75),
+                   help="score minimum pour etre qualifie")
     p.add_argument("--export", default=os.path.join(
         os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
     p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
@@ -728,42 +779,24 @@ def main():
             print(f"    {t.get('symbol')}: {t['deployer_warning']}")
 
     ranked = sorted(tokens, key=lambda t: t["score"], reverse=True)
-    top = ranked[:args.top]
+    picks = selective_picks(tokens, args.min_score, args.top)
+    pick = picks[0] if picks else None
 
     changes = compare_with_state(ranked)
     if changes:
         print("\n📊 Vs dernier scan :")
-        for c in changes:
+        for c in changes[:8]:
             print(f"   {c}")
 
-    pick = best_pick(top)
-    if pick:
-        price = pick.get("price_now") or pick.get("price_usd")
-        print(f"\n🎯 MEILLEUR CHOIX D'ACHAT : {pick.get('symbol')} "
-              f"(score {pick['score']}/100)")
-        if price:
-            print(f"   Prix actuel : {fmt_price(price)}")
-        for label, target in tp_levels(pick):
-            pct = (target / price - 1) * 100 if price else 0
-            print(f"   {label} : {fmt_price(target)} ({pct:+.0f}%)")
-        if price:
-            print(f"   SL suggere : {fmt_price(price * 0.7)} (-30%)")
-
-    print(f"\n{'#':<4}{'Symbole':<14}{'Score':<8}{'Momo':<7}{'Risque':<20}{'Statut':<10}"
-          f"{'Liq (USD)':<12}{'Holders':<9}{'Top10%':<8}")
-    print("-" * 100)
-    for i, t in enumerate(top, 1):
+    print(f"\n🎯 SÉLECTION (score ≥ {args.min_score:g}) : {len(picks)} token(s) qualifié(s)")
+    for i, t in enumerate(picks, 1):
         liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
-        top10 = t.get("top10_pct")
-        print(f"{i:<4}{str(t.get('symbol'))[:13]:<14}{t['score']:<8}"
-              f"{t['momentum']:<7}"
-              f"{str(t.get('risk_tier')) + '/' + str(t.get('risk_score')):<20}"
-              f"{str(t.get('status')):<10}{liq:<12.0f}"
-              f"{str(t.get('holders') or 0):<9}"
-              f"{(f'{top10:.1f}' if top10 is not None else 'n/a'):<8}")
+        print(f"   #{i} {t.get('symbol')} — score {t['score']}/100 "
+              f"({t.get('risk_tier')}/{t.get('risk_score')}) | liq {fmt_usd(liq)} "
+              f"| {potential(t)} | mom {t.get('momentum')}")
 
     with open(args.export, "w", encoding="utf-8") as f:
-        json.dump(top, f, indent=2, ensure_ascii=False)
+        json.dump(picks, f, indent=2, ensure_ascii=False)
     print(f"\n[+] Export : {args.export}")
 
     # Suivi des recommandations
@@ -791,7 +824,8 @@ def main():
             print("   ⚠ Echantillon faible — statistiques provisoires")
 
     if args.send:
-        msg = build_telegram_message(top, changes, history_section)
+        msg = build_telegram_message(picks, len(tokens), args.min_score,
+                                     changes, history_section)
         keyboard = None
         if pick:
             keyboard = build_pick_keyboard(pick.get("mint"))
