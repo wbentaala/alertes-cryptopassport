@@ -1,12 +1,9 @@
 name: Scan CryptoPassport
 
 on:
-  schedule:
-    # Toutes les 2h entre 8h et 24h heure de Paris (GitHub cron = UTC uniquement) :
-    # ete (UTC+2)  : 8h, 10h, 12h ... 24h Paris  -> exact
-    # hiver (UTC+1): 7h, 9h, 11h ... 23h Paris   -> decalage d'1h inevitable
-    - cron: "0 6-22/2 * * *"
-  workflow_dispatch:        # lancement manuel possible
+  # Le scheduling est gere par le Cron Trigger du Worker Cloudflare
+  # (heure de Paris exacte,ete/hiver) qui declenche ce workflow via workflow_dispatch.
+  workflow_dispatch:        # lancement manuel ou via Worker possible
     inputs:
       top_n:
         description: "Nombre de tokens a classer"

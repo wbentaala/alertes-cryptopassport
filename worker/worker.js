@@ -1,9 +1,14 @@
 /**
- * Cloudflare Worker — pont Telegram -> GitHub Actions
+ * Cloudflare Worker — pont Telegram -> GitHub Actions + scheduler
  *
- * Recoit les webhooks Telegram, verifie l'expediteur, et declenche
- * le workflow GitHub Actions "scan.yml" quand l'utilisateur envoie "go".
- * Le rapport est ensuite envoye a Telegram par l'Action elle-meme.
+ * 1) Webhook Telegram : declenche le workflow GitHub Actions "scan.yml"
+ *    quand l'utilisateur envoie "go". Le rapport est envoye a Telegram
+ *    par l'Action elle-meme.
+ *
+ * 2) Cron Trigger (configurer "0 * * * *" dans Cloudflare) : le worker
+ *    decide lui-meme s'il faut scanner, en calculant l'heure de Paris
+ *    (heure d'ete/hiver gerees automatiquement). Scan toutes les 2h
+ *    entre 8h et 24h heure de Paris.
  *
  * Variables/Secrets a configurer dans le Worker (Cloudflare):
  *   TELEGRAM_WEBHOOK_SECRET  (secret)  — token partage avec Telegram (setWebhook secret_token)
@@ -17,7 +22,40 @@
 
 const COMMANDS = new Set(["go", "/go", "scan", "/scan", "start"]);
 
+// Heures de Paris ou scanner (toutes les 2h de 8h a 24h ; 24h = 0h du jour suivant)
+const SCAN_HOURS_PARIS = new Set([0, 8, 10, 12, 14, 16, 18, 20, 22]);
+
+function parisHourMinute(date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Paris",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const h = Number(parts.find((p) => p.type === "hour").value) % 24;
+  const m = Number(parts.find((p) => p.type === "minute").value);
+  return { h, m };
+}
+
 export default {
+  // Cron Trigger Cloudflare (configurer "0 * * * *" = toutes les heures)
+  // Le worker decide s'il scanne selon l'heure de Paris (gere l'ete/hiver).
+  async scheduled(controller, env, ctx) {
+    const { h, m } = parisHourMinute(new Date());
+    // Ne scanner qu'a la première minute de l'heure cible (evite les doublons)
+    if (m > 1 || !SCAN_HOURS_PARIS.has(h)) return;
+
+    const ok = await triggerGitHub(env);
+    console.log(`Scheduled scan ${h}h Paris: ${ok ? "OK" : "ECHEC"}`);
+    if (!ok) {
+      await notifyTelegram(
+        env.TELEGRAM_BOT_TOKEN,
+        env.TELEGRAM_ALLOWED_CHAT_ID,
+        "⚠️ Le scan planifié n'a pas pu être lancé (voir logs Worker)"
+      );
+    }
+  },
+
   async fetch(request, env) {
     if (request.method !== "POST") {
       return new Response("Method not allowed", { status: 405 });
