@@ -1,0 +1,11 @@
+# Secrets et donnees locales
+config.json
+state.json
+history.json
+top_tokens.json
+*.bak
+
+# Python
+__pycache__/
+*.pyc
+.venv/

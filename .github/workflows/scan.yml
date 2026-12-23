@@ -1,0 +1,53 @@
+name: Scan CryptoPassport
+
+on:
+  schedule:
+    - cron: "0 7 * * *"   # tous les jours a 07:00 UTC
+  workflow_dispatch:        # lancement manuel possible
+    inputs:
+      top_n:
+        description: "Nombre de tokens a classer"
+        required: false
+        default: "15"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore state (history + classement precedent)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: scan-state
+          path: .
+
+      - name: Run scan
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python cryptopassport_tool.py --send --top "${{ inputs.top_n || '15' }}"
+
+      - name: Save state
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-state
+          path: |
+            state.json
+            history.json
+          retention-days: 90
+          if-no-files-found: warn

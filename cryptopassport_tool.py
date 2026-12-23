@@ -1,0 +1,805 @@
+import requests
+import json
+import math
+import os
+import sys
+import argparse
+from datetime import datetime, timezone
+
+CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+
+
+def load_config() -> dict:
+    if not os.path.exists(CONFIG_PATH):
+        # En CI, la config vient des variables d'environnement (secrets GitHub)
+        print(f"[i] Pas de config.json ({CONFIG_PATH}), utilisation des variables d'env")
+        return {}
+    with open(CONFIG_PATH, encoding="utf-8") as f:
+        return json.load(f)
+
+# API Supabase (PostgREST) reelle derivee des chunks JS du site
+SUPABASE_URL = "https://realtime.demoinvest.llc/rest/v1"
+ANON_KEY = ("eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9."
+            "eyJpc3MiOiJzdXBhYmFzZSIsImlhdCI6MTc4OTc3NzM4MCwiZXhwIjo0OTQ1NDUwOTgwLCJyb2xlIjoiYW5vbiJ9."
+            "36kfF1xPCF_Uh1hsoXXVC3uo4f0HxlKZ8vmnnDJzcOI")
+
+HEADERS = {"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"}
+
+# risk_score: 0 = parfait, 100 = danger (cf. donnees du site)
+TIER_RANK = {"clean": 0, "caution": 1, "high": 2, "danger": 3}
+STATUS_RANK = {"live": 3, "inactive": 2, "dead": 1, "rugged": 0}
+
+
+def fetch_tokens(tiers=("clean", "caution"), statuses=("live", "inactive"),
+                 phase=None, limit=500, min_liq=500):
+    params = {
+        "select": ("mint,symbol,name,deployer,risk_score,risk_tier,status,phase,"
+                   "liquidity_usd,real_liq_usd,peak_liq_usd,holders,top10_pct,"
+                   "top1_pct,mcap,volume_h24,buys,sells,price_usd,price_now,"
+                   "ath_price,metrics,momentum_score,lp_burned,mint_revoked,"
+                   "freeze_revoked,pool_created_at,socials"),
+        "risk_tier": "in.(" + ",".join(tiers) + ")",
+        "status": "in.(" + ",".join(statuses) + ")",
+        "limit": limit,
+    }
+    if phase:
+        params["phase"] = f"eq.{phase}"
+    r = requests.get(f"{SUPABASE_URL}/tokens", params=params,
+                     headers=HEADERS, timeout=30)
+    r.raise_for_status()
+    tokens = r.json()
+    if min_liq:
+        tokens = [t for t in tokens
+                  if (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) >= min_liq]
+    return tokens
+
+
+def momentum_score(t: dict) -> float:
+    """Score de momentum 0-1 : ratio buys/sells, variation prix 24h, activite."""
+    m = t.get("metrics") or {}
+    pc = m.get("price_change") or {}
+    buys = t.get("buys") or 0
+    sells = t.get("sells") or 0
+    vol = t.get("volume_h24") or 0
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+
+    total = buys + sells
+    s_buy = (buys / total) if total else 0.5      # > 0.5 = achats dominants
+
+    ch24 = pc.get("24h") or 0
+    s_trend = (max(-50.0, min(ch24, 50.0)) + 50) / 100  # -50%..+50% -> 0..1
+
+    s_vol = min((vol / (liq * 2)), 1.0) if liq else 0  # activite vs liquidite
+
+    ch4 = pc.get("4h") or 0
+    s_4h = (max(-20.0, min(ch4, 20.0)) + 20) / 40
+
+    return 0.30 * s_buy + 0.25 * s_trend + 0.20 * s_vol + 0.25 * s_4h
+
+
+def score_token(t: dict) -> float:
+    """Score 0-100 : plus haut = meilleure crypto."""
+    risk_score = t.get("risk_score")
+    if risk_score is None:
+        risk_score = 100  # non analyse = suspect
+    s_risk = (1 - risk_score / 100) * 35          # 35 pts
+    s_status = STATUS_RANK.get(t.get("status"), 0) / 3 * 15  # 15 pts
+
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    s_liq = min(math.log1p(liq) / math.log(200_000), 1.0) * 15  # 15 pts
+
+    holders = t.get("holders") or 0
+    s_hold = min(holders / 2000, 1.0) * 10        # 10 pts
+
+    top10 = t.get("top10_pct")
+    if top10 is None:
+        s_conc = 0
+    else:
+        s_conc = max(0.0, 1 - top10 / 60) * 10    # 10 pts, 0 si top10 > 60%
+
+    for flag, pts in (("lp_burned", 2), ("mint_revoked", 1.5), ("freeze_revoked", 1.5)):
+        if t.get(flag):
+            s_conc += pts / 3 * 10 / 3
+
+    s_mom = momentum_score(t) * 15                # 15 pts
+    return round(min(s_risk + s_status + s_liq + s_hold + min(s_conc, 10) + s_mom, 100), 2)
+
+
+def fetch_deployers(addresses: list) -> dict:
+    """Recupere l'historique des deployers (batch de 50 adresses)."""
+    result = {}
+    addrs = sorted({a for a in addresses if a})
+    for i in range(0, len(addrs), 50):
+        chunk = addrs[i:i + 50]
+        params = {
+            "select": ("address,tokens_deployed,rugs_7d,runners,runner_rate,"
+                       "is_serial,is_scam,last_rug_at"),
+            "address": "in.(" + ",".join(chunk) + ")",
+        }
+        try:
+            r = requests.get(f"{SUPABASE_URL}/deployers", params=params,
+                             headers=HEADERS, timeout=30)
+            r.raise_for_status()
+            for d in r.json():
+                result[d["address"]] = d
+        except requests.RequestException:
+            continue
+    return result
+
+
+def apply_deployer_check(tokens: list, deployers: dict):
+    """Ajuste le score selon l'historique du createur du token."""
+    for t in tokens:
+        d = deployers.get(t.get("deployer") or "")
+        t["deployer_warning"] = None
+        t["deployer_bonus"] = 0
+        if not d:
+            continue
+        deployed = d.get("tokens_deployed") or 0
+        rugs = d.get("rugs_7d") or 0
+        runners = d.get("runners") or 0
+
+        if d.get("is_scam"):
+            t["score"] = max(0, t["score"] - 25)
+            t["deployer_warning"] = "createur marque SCAM par le scanner"
+        elif rugs >= 3 or (d.get("is_serial") and rugs >= 1):
+            t["score"] = max(0, t["score"] - 15)
+            t["deployer_warning"] = f"createur seriel : {rugs} rugs sur 7j ({deployed} tokens deployed)"
+        elif rugs >= 1:
+            t["score"] = max(0, t["score"] - 8)
+            t["deployer_warning"] = f"createur avec {rugs} rug(s) recent(s)"
+        elif runners >= 2:
+            rate = d.get("runner_rate")
+            rate_txt = f" ({rate:.0%} de runners)" if rate is not None else ""
+            t["deployer_bonus"] = 5
+            t["score"] = min(100, t["score"] + 5)
+            t["deployer_warning"] = f"createur avec historique : {runners} runners{rate_txt}"
+
+
+STATE_PATH = os.path.join(os.path.dirname(CONFIG_PATH), "state.json")
+
+
+def load_state() -> dict:
+    if os.path.exists(STATE_PATH):
+        try:
+            with open(STATE_PATH, encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {}
+
+
+def save_state(top: list):
+    state = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "tokens": {
+            t.get("mint"): {
+                "symbol": t.get("symbol"),
+                "score": t["score"],
+                "price": t.get("price_now") or t.get("price_usd"),
+                "rank": i + 1,
+            }
+            for i, t in enumerate(top)
+        },
+    }
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
+
+
+def compare_with_state(top: list) -> list:
+    """Compare le classement courant au precedent run."""
+    prev = load_state().get("tokens", {})
+    changes = []
+    for i, t in enumerate(top):
+        mint = t.get("mint")
+        old = prev.get(mint)
+        if old is None:
+            changes.append(f"🆕 NOUVEAU : {t.get('symbol')} entre dans le top (#{i + 1})")
+            continue
+        rank_delta = old.get("rank", 99) - (i + 1)
+        score_delta = t["score"] - (old.get("score") or 0)
+        price = t.get("price_now") or t.get("price_usd")
+        old_price = old.get("price")
+        parts = []
+        if rank_delta > 0:
+            parts.append(f"▲{rank_delta}")
+        elif rank_delta < 0:
+            parts.append(f"▼{abs(rank_delta)}")
+        if abs(score_delta) >= 1:
+            parts.append(f"score {score_delta:+.1f}")
+        if old_price and price:
+            pchg = (price / old_price - 1) * 100
+            if abs(pchg) >= 5:
+                parts.append(f"prix {pchg:+.0f}%")
+        if parts:
+            changes.append(f"{t.get('symbol')} : " + ", ".join(parts))
+    cur_mints = {t.get("mint") for t in top}
+    for mint, old in prev.items():
+        if mint not in cur_mints:
+            changes.append(f"❌ SORTI du top : {old.get('symbol')} (etait #{old.get('rank')})")
+    return changes
+
+
+HISTORY_PATH = os.path.join(os.path.dirname(CONFIG_PATH), "history.json")
+MAX_REC_DAYS = 14  # cloture automatique apres 14 jours
+
+
+def load_history() -> dict:
+    if os.path.exists(HISTORY_PATH):
+        try:
+            with open(HISTORY_PATH, encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {"recs": []}
+
+
+def save_history(history: dict):
+    with open(HISTORY_PATH, "w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2, ensure_ascii=False)
+
+
+def fetch_price_dexscreener(mint: str):
+    """Prix courant via DexScreener (pour les tokens absents du scan)."""
+    try:
+        r = requests.get(f"https://api.dexscreener.com/tokens/v1/solana/{mint}",
+                         timeout=15, headers={"accept": "application/json"})
+        if r.ok:
+            pairs = r.json()
+            prices = [float(p["priceUsd"]) for p in pairs if p.get("priceUsd")]
+            if prices:
+                return max(prices)
+    except (requests.RequestException, ValueError, KeyError):
+        pass
+    return None
+
+
+def get_sol_price():
+    """Prix SOL courant (CoinGecko, sans cle) pour calculer l'alpha."""
+    try:
+        r = requests.get(
+            "https://api.coingecko.com/api/v3/simple/price",
+            params={"ids": "solana", "vs_currencies": "usd"}, timeout=15)
+        if r.ok:
+            return r.json()["solana"]["usd"]
+    except (requests.RequestException, KeyError, ValueError):
+        pass
+    return None
+
+
+def fetch_snapshots_since(mint: str, since_iso: str) -> list:
+    """Historique de prix du token depuis une date (table token_snapshots)."""
+    params = {
+        "select": "ts,price",
+        "mint": f"eq.{mint}",
+        "ts": f"gte.{since_iso}",
+        "order": "ts.asc",
+        "limit": 1000,
+    }
+    try:
+        r = requests.get(f"{SUPABASE_URL}/token_snapshots", params=params,
+                         headers=HEADERS, timeout=30)
+        r.raise_for_status()
+        return [(s["ts"], s["price"]) for s in r.json() if s.get("price")]
+    except requests.RequestException:
+        return []
+
+
+def _close_rec(rec: dict, status: str, exit_price: float, sol_price=None):
+    entry, sl = rec["entry_price"], rec["sl"]
+    risk = entry - sl
+    rec["closed"] = status
+    rec["result_pct"] = round((exit_price / entry - 1) * 100, 1)
+    rec["result_r"] = round((exit_price - entry) / risk, 2) if risk > 0 else None
+    rec["exit_price"] = exit_price
+    rec["closed_at"] = datetime.now(timezone.utc).isoformat()
+    rec["sol_at_close"] = sol_price
+
+
+def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
+    """Rejoue les snapshots chronologiques : detecte TP/SL entre deux scans.
+
+    Retourne True si la recommandation est cloturee.
+    """
+    entry, sl = rec["entry_price"], rec["sl"]
+    for _ts, price in snapshots:
+        rec["high"] = max(rec.get("high") or entry, price)
+        rec["low"] = min(rec.get("low") or entry, price)
+        if price <= sl:
+            _close_rec(rec, "SL", sl, sol_price)
+            return True
+        if rec.get("tp1") and price >= rec["tp1"]:
+            rec["tp1_hit"] = True
+        if rec.get("tp2") and price >= rec["tp2"]:
+            rec["tp1_hit"] = rec["tp2_hit"] = True
+        if rec.get("tp3") and price >= rec["tp3"]:
+            rec["tp1_hit"] = rec["tp2_hit"] = rec["tp3_hit"] = True
+            _close_rec(rec, "TP3", rec["tp3"], sol_price)
+            return True
+    return False
+
+
+def record_recommendation(history: dict, pick: dict, sol_price=None):
+    """Enregistre le best pick s'il n'est pas deja recommande."""
+    if not pick:
+        return False
+    mint = pick.get("mint")
+    for rec in history["recs"]:
+        if rec["mint"] == mint:
+            return False  # deja suivi
+    price = pick.get("price_now") or pick.get("price_usd")
+    if not price:
+        return False
+    tps = dict(tp_levels(pick))
+    history["recs"].append({
+        "mint": mint,
+        "symbol": pick.get("symbol"),
+        "recommended_at": datetime.now(timezone.utc).isoformat(),
+        "entry_price": price,
+        "score": pick["score"],
+        "tp1": tps.get("TP1"),
+        "tp2": tps.get("TP2"),
+        "tp3": tps.get("TP3"),
+        "sl": price * 0.7,
+        "high": price,
+        "low": price,
+        "tp1_hit": False, "tp2_hit": False, "tp3_hit": False,
+        "closed": None,
+        "result_pct": None,
+        "result_r": None,
+        "sol_at_entry": sol_price,
+        "last_checked": datetime.now(timezone.utc).isoformat(),
+    })
+    return True
+
+
+def update_history(history: dict, price_map: dict, sol_price=None):
+    """Met a jour les recommandations : replay des snapshots + prix courant."""
+    now = datetime.now(timezone.utc)
+    for rec in history["recs"]:
+        if rec.get("closed"):
+            continue
+        rec["last_checked"] = now.isoformat()
+
+        # 1) replay chronologique des snapshots depuis la recommandation
+        snapshots = fetch_snapshots_since(rec["mint"], rec["recommended_at"])
+        if _replay_snapshots(rec, snapshots, sol_price):
+            continue
+
+        # 2) prix courant (scan ou DexScreener)
+        price = price_map.get(rec["mint"])
+        if price is None:
+            price = fetch_price_dexscreener(rec["mint"])
+        if price is None:
+            continue
+        rec["last_price"] = price
+        rec["high"] = max(rec.get("high") or 0, price)
+        rec["low"] = min(rec.get("low") or price, price)
+
+        if rec.get("tp1") and price >= rec["tp1"]:
+            rec["tp1_hit"] = True
+        if rec.get("tp2") and price >= rec["tp2"]:
+            rec["tp1_hit"] = rec["tp2_hit"] = True
+        if rec.get("tp3") and price >= rec["tp3"]:
+            rec["tp1_hit"] = rec["tp2_hit"] = rec["tp3_hit"] = True
+            _close_rec(rec, "TP3", rec["tp3"], sol_price)
+            continue
+
+        age_days = (now - datetime.fromisoformat(rec["recommended_at"])).days
+        if price <= rec["sl"]:
+            _close_rec(rec, "SL", rec["sl"], sol_price)
+        elif age_days >= MAX_REC_DAYS:
+            _close_rec(rec, "TIMEOUT", price, sol_price)
+
+
+SCORE_BUCKETS = [(60, 70), (70, 80), (80, 90), (90, 101)]
+
+
+def history_stats(history: dict) -> dict:
+    recs = history.get("recs", [])
+    closed = [r for r in recs if r.get("closed")]
+    open_recs = [r for r in recs if not r.get("closed")]
+    n = len(recs)
+
+    rs = [r["result_r"] for r in closed if r.get("result_r") is not None]
+    alphas = []
+    for r in closed:
+        if r.get("sol_at_entry") and r.get("sol_at_close"):
+            sol_chg = (r["sol_at_close"] / r["sol_at_entry"] - 1) * 100
+            alphas.append(r["result_pct"] - sol_chg)
+
+    buckets = {}
+    for lo, hi in SCORE_BUCKETS:
+        grp = [r for r in closed if lo <= (r.get("score") or 0) < hi]
+        if grp:
+            buckets[f"{lo}-{hi - 1 if hi < 101 else 100}"] = {
+                "n": len(grp),
+                "avg_pct": round(sum(r["result_pct"] for r in grp) / len(grp), 1),
+                "win_rate": round(100 * sum(r["result_pct"] > 0 for r in grp) / len(grp)),
+            }
+
+    stats = {
+        "total": n,
+        "open": len(open_recs),
+        "closed": len(closed),
+        "tp1_rate": round(100 * sum(r["tp1_hit"] for r in recs) / n) if n else None,
+        "tp2_rate": round(100 * sum(r["tp2_hit"] for r in recs) / n) if n else None,
+        "tp3_rate": round(100 * sum(r["tp3_hit"] for r in recs) / n) if n else None,
+        "sl_rate": round(100 * sum(r["closed"] == "SL" for r in recs) / n) if n else None,
+        "avg_result": round(sum(r["result_pct"] for r in closed) / len(closed), 1) if closed else None,
+        "avg_r": round(sum(rs) / len(rs), 2) if rs else None,
+        "avg_alpha": round(sum(alphas) / len(alphas), 1) if alphas else None,
+        "buckets": buckets,
+        "provisional": len(closed) < 5,
+    }
+    return stats
+
+
+def build_history_section(history: dict) -> str:
+    stats = history_stats(history)
+    if not stats["total"]:
+        return ""
+    lines = ["📈 <b>Suivi des recommandations</b>"]
+    lines.append(
+        f"   {stats['total']} picks | {stats['open']} en cours | {stats['closed']} clotures"
+    )
+    if stats["closed"]:
+        lines.append(
+            f"   🎯 TP1 touche: <b>{stats['tp1_rate']}%</b>"
+            f" | TP2: {stats['tp2_rate']}% | TP3: {stats['tp3_rate']}%"
+        )
+        r_txt = f" | R moyen: <b>{stats['avg_r']:+.2f}R</b>" if stats["avg_r"] is not None else ""
+        a_txt = f" | Alpha vs SOL: {stats['avg_alpha']:+.1f}%" if stats["avg_alpha"] is not None else ""
+        lines.append(
+            f"   🛑 SL touche: {stats['sl_rate']}% | Resultat moyen: "
+            f"<b>{stats['avg_result']:+.1f}%</b>{r_txt}{a_txt}"
+        )
+        if stats["buckets"]:
+            b = " | ".join(f"{k}: {v['avg_pct']:+.0f}% ({v['n']})"
+                           for k, v in stats["buckets"].items())
+            lines.append(f"   📊 Par score : {b}")
+        if stats["provisional"]:
+            lines.append("   <i>⚠ Echantillon faible — statistiques provisoires</i>")
+    open_recs = [r for r in history["recs"] if not r.get("closed")][-3:]
+    for r in open_recs:
+        cur = r.get("last_price")
+        if cur and r.get("entry_price"):
+            pnl = (cur / r["entry_price"] - 1) * 100
+            mae = r.get("low")
+            mae_txt = ""
+            if mae:
+                mae_txt = f" | creux max {((mae / r['entry_price']) - 1) * 100:+.0f}%"
+            lines.append(f"   ⏳ {r['symbol']} : {pnl:+.0f}% depuis l'entree{mae_txt}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+TIER_EMOJI = {"clean": "🟢", "caution": "🟡", "high": "🟠", "danger": "🔴"}
+
+ADVICE_LABELS = [
+    (80, "Fort potentiel, risque maitrise - position moderee possible"),
+    (65, "Profil interet - a surveiller avant d'entrer"),
+    (50, "Potentiel limité - petite position seulement"),
+    (0, "Risque eleve - eviter ou position tres speculative"),
+]
+
+
+def advise(t: dict) -> str:
+    """Conseil d'investissement base sur le score et les metriques."""
+    score = t["score"]
+    label = next(lbl for threshold, lbl in ADVICE_LABELS if score >= threshold)
+
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    top10 = t.get("top10_pct")
+    warnings = []
+    if top10 is not None and top10 > 35:
+        warnings.append("concentration elevee du supply (top10 > 35%)")
+    if liq < 5000:
+        warnings.append("liquidite faible, sortie difficile")
+    if t.get("risk_tier") == "caution":
+        warnings.append("signaux de prudence detectes par le scanner")
+    if t.get("status") != "live":
+        warnings.append("token inactif, peu de trading recent")
+    if t.get("deployer_warning"):
+        warnings.append(t["deployer_warning"])
+
+    msg = label
+    if warnings:
+        msg += "\n   ⚠ " + "; ".join(warnings)
+    return msg
+
+
+def potential(t: dict) -> str:
+    """Estimation du potentiel basee sur prix vs ATH et momentum."""
+    price = t.get("price_now") or t.get("price_usd") or 0
+    ath = t.get("ath_price")
+    if not ath or not price:
+        return "n/a"
+    from_ath = (price / ath - 1) * 100
+    return f"{from_ath:+.0f}% vs ATH"
+
+
+def fmt_price(v) -> str:
+    """Format lisible pour les petits prix de memecoins."""
+    if v is None or v == 0:
+        return "n/a"
+    if v >= 1:
+        return f"{v:.4f}$"
+    if v >= 0.001:
+        return f"{v:.6f}$"
+    s = f"{v:.12f}".rstrip("0").rstrip(".")
+    return s + "$"
+
+
+def best_pick(tokens: list) -> dict:
+    """Meilleur token a acheter : score le plus eleve avec conditions minimales."""
+    eligible = [t for t in tokens
+                if t.get("status") == "live"
+                and t.get("risk_tier") in ("clean", "caution")
+                and (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) >= 5000
+                and (t.get("volume_h24") or 0) > 0
+                and not (t.get("deployer_warning") or "").startswith("createur marque SCAM")]
+    if not eligible:
+        return None
+    return max(eligible, key=lambda t: t["score"])
+
+
+def tp_levels(t: dict) -> list:
+    """Calcule les take profits : TP1 (+50%), TP2 (ATH), TP3 (2x ATH)."""
+    price = t.get("price_now") or t.get("price_usd")
+    ath = t.get("ath_price")
+    if not price:
+        return []
+    levels = [("TP1", price * 1.5)]
+    if ath and ath > price:
+        levels.append(("TP2", ath))
+        levels.append(("TP3", ath * 2))
+    else:
+        levels.append(("TP2", price * 2))
+        levels.append(("TP3", price * 3))
+    return levels
+
+
+def build_pick_section(t: dict) -> str:
+    lines = [
+        "🎯 <b>MEILLEUR CHOIX D'ACHAT</b>",
+        f"⭐ <b>{t.get('symbol')}</b> ({t.get('name') or t.get('symbol')}) "
+        f"— Score {t['score']}/100 | Momentum {t.get('momentum', 'n/a')}",
+        f"   Risque: {t.get('risk_tier', '?').upper()} ({t.get('risk_score')}/100) "
+        f"| Liq: {fmt_usd(t.get('real_liq_usd') or t.get('liquidity_usd'))} "
+        f"| Vol 24h: {fmt_usd(t.get('volume_h24'))} "
+        f"| Buys/Sells: {t.get('buys') or 0}/{t.get('sells') or 0}",
+    ]
+    price = t.get("price_now") or t.get("price_usd")
+    if price:
+        lines.append(f"   💵 Prix actuel: {fmt_price(price)}")
+    for label, target in tp_levels(t):
+        pct = (target / price - 1) * 100 if price else 0
+        lines.append(f"   🎯 {label}: {fmt_price(target)} ({pct:+.0f}%)")
+    if price:
+        lines.append(f"   🛑 SL suggere: {fmt_price(price * 0.7)} (-30%)")
+    lines.append(f"   💡 {advise(t)}")
+    lines.append(f"   🔗 https://dexscreener.com/solana/{t.get('mint')}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def fmt_usd(v) -> str:
+    if v is None:
+        return "n/a"
+    if v >= 1_000_000:
+        return f"{v / 1_000_000:.1f}M$"
+    if v >= 1_000:
+        return f"{v / 1_000:.1f}k$"
+    return f"{v:.0f}$"
+
+
+def build_telegram_message(top: list, changes: list = None, history_section: str = "") -> str:
+    now = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+    lines = [
+        f"🛡 <b>CryptoPassport — Top Tokens</b>",
+        f"📅 {now} | {len(top)} tokens classés",
+        "",
+    ]
+    if history_section:
+        lines.append(history_section)
+    if changes:
+        lines.append("📊 <b>Vs dernier scan</b>")
+        for c in changes[:10]:
+            lines.append(f"   {c}")
+        lines.append("")
+    pick = best_pick(top)
+    if pick:
+        lines.append(build_pick_section(pick))
+        lines.append("─" * 20)
+        lines.append("")
+    for i, t in enumerate(top, 1):
+        tier = t.get("risk_tier", "unknown")
+        liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+        top10 = t.get("top10_pct")
+        lines.append(
+            f"{TIER_EMOJI.get(tier, '⚪')} <b>{i}. {t.get('symbol', '?')}</b> "
+            f"({t.get('name') or t.get('symbol')})"
+        )
+        lines.append(
+            f"   Score: <b>{t['score']}/100</b> | Risque: {tier.upper()} "
+            f"({t.get('risk_score')}/100) | Statut: {t.get('status')}"
+        )
+        lines.append(
+            f"   💧 Liq: {fmt_usd(liq)} | 👥 Holders: {t.get('holders') or 0} "
+            f"| Top10: {f'{top10:.0f}%' if top10 is not None else 'n/a'} "
+            f"| 📈 {potential(t)}"
+        )
+        lines.append(f"   💡 {advise(t)}")
+        lines.append(f"   🔗 https://solscan.io/token/{t.get('mint')}")
+        lines.append("")
+    lines.append("⚠ <i>Ceci n'est pas un conseil financier. DYOR.</i>")
+    return "\n".join(lines)
+
+
+def send_telegram(text: str, config: dict, keyboard: dict = None):
+    token = config.get("telegram", {}).get("bot_token") or os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = config.get("telegram", {}).get("chat_id") or os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat_id:
+        print("[!] bot_token / chat_id manquant dans config.json (ou variables d'env).")
+        print(f"    Editez : {CONFIG_PATH}")
+        return False
+
+    # Telegram limite les messages a 4096 caracteres : on decoupe
+    chunks, buf = [], ""
+    for line in text.split("\n"):
+        if len(buf) + len(line) + 1 > 3800:
+            chunks.append(buf)
+            buf = ""
+        buf += line + "\n"
+    if buf:
+        chunks.append(buf)
+
+    for idx, chunk in enumerate(chunks):
+        payload = {"chat_id": chat_id, "text": chunk, "parse_mode": "HTML",
+                   "disable_web_page_preview": True}
+        if keyboard and idx == len(chunks) - 1:
+            payload["reply_markup"] = keyboard
+        for attempt in range(3):
+            r = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json=payload, timeout=30,
+            )
+            if r.ok:
+                break
+            if r.status_code == 429:  # rate limit : attendre et reessayer
+                retry = r.json().get("parameters", {}).get("retry_after", 3)
+                import time
+                time.sleep(retry + 1)
+                continue
+            print(f"[!] Erreur Telegram: {r.text}")
+            return False
+        else:
+            print("[!] Echec apres 3 tentatives (rate limit)")
+            return False
+    print(f"[+] Message Telegram envoye ({len(chunks)} partie(s))")
+    return True
+
+
+def build_pick_keyboard(mint: str) -> dict:
+    """Boutons inline pour le meilleur choix."""
+    return {"inline_keyboard": [[
+        {"text": "📊 DexScreener", "url": f"https://dexscreener.com/solana/{mint}"},
+        {"text": "🔍 Solscan", "url": f"https://solscan.io/token/{mint}"},
+        {"text": "🛡 CryptoPassport", "url": f"https://cryptopassport.io/?token={mint}"},
+    ]]}
+
+
+def main():
+    config = load_config()
+    sc = config.get("scanner", {})
+
+    p = argparse.ArgumentParser(description="Detecteur de meilleures cryptos - CryptoPassport")
+    p.add_argument("--tier", default=",".join(sc.get("tiers", ["clean", "caution"])),
+                   help="tiers a inclure (clean,caution,high,danger)")
+    p.add_argument("--phase", default=sc.get("phase"), help="migrated ou bonding_curve")
+    p.add_argument("--min-liq", type=float, default=sc.get("min_liq_usd", 1000),
+                   help="liquidite minimale en USD")
+    p.add_argument("--top", type=int, default=sc.get("top_n", 15))
+    p.add_argument("--export", default=os.path.join(
+        os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
+    p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
+    args = p.parse_args()
+
+    print("[*] Recuperation des tokens depuis l'API CryptoPassport...")
+    tokens = fetch_tokens(
+        tiers=tuple(args.tier.split(",")),
+        phase=args.phase,
+        min_liq=args.min_liq,
+    )
+    print(f"[+] {len(tokens)} tokens recuperes")
+
+    for t in tokens:
+        t["score"] = score_token(t)
+        t["momentum"] = round(momentum_score(t), 3)
+
+    deployers = fetch_deployers([t.get("deployer") for t in tokens])
+    print(f"[+] Historique deployer : {len(deployers)} createurs trouves")
+    apply_deployer_check(tokens, deployers)
+    flagged = [t for t in tokens if t.get("deployer_warning")]
+    if flagged:
+        print(f"[!] {len(flagged)} tokens avec un historique createur problematique :")
+        for t in flagged[:10]:
+            print(f"    {t.get('symbol')}: {t['deployer_warning']}")
+
+    ranked = sorted(tokens, key=lambda t: t["score"], reverse=True)
+    top = ranked[:args.top]
+
+    changes = compare_with_state(ranked)
+    if changes:
+        print("\n📊 Vs dernier scan :")
+        for c in changes:
+            print(f"   {c}")
+
+    pick = best_pick(top)
+    if pick:
+        price = pick.get("price_now") or pick.get("price_usd")
+        print(f"\n🎯 MEILLEUR CHOIX D'ACHAT : {pick.get('symbol')} "
+              f"(score {pick['score']}/100)")
+        if price:
+            print(f"   Prix actuel : {fmt_price(price)}")
+        for label, target in tp_levels(pick):
+            pct = (target / price - 1) * 100 if price else 0
+            print(f"   {label} : {fmt_price(target)} ({pct:+.0f}%)")
+        if price:
+            print(f"   SL suggere : {fmt_price(price * 0.7)} (-30%)")
+
+    print(f"\n{'#':<4}{'Symbole':<14}{'Score':<8}{'Momo':<7}{'Risque':<20}{'Statut':<10}"
+          f"{'Liq (USD)':<12}{'Holders':<9}{'Top10%':<8}")
+    print("-" * 100)
+    for i, t in enumerate(top, 1):
+        liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+        top10 = t.get("top10_pct")
+        print(f"{i:<4}{str(t.get('symbol'))[:13]:<14}{t['score']:<8}"
+              f"{t['momentum']:<7}"
+              f"{str(t.get('risk_tier')) + '/' + str(t.get('risk_score')):<20}"
+              f"{str(t.get('status')):<10}{liq:<12.0f}"
+              f"{str(t.get('holders') or 0):<9}"
+              f"{(f'{top10:.1f}' if top10 is not None else 'n/a'):<8}")
+
+    with open(args.export, "w", encoding="utf-8") as f:
+        json.dump(top, f, indent=2, ensure_ascii=False)
+    print(f"\n[+] Export : {args.export}")
+
+    # Suivi des recommandations
+    sol_price = get_sol_price()
+    history = load_history()
+    if record_recommendation(history, pick, sol_price=sol_price):
+        print(f"[+] Nouvelle recommandation enregistree : {pick.get('symbol')}")
+    price_map = {t.get("mint"): (t.get("price_now") or t.get("price_usd"))
+                 for t in tokens if (t.get("price_now") or t.get("price_usd"))}
+    update_history(history, price_map, sol_price=sol_price)
+    save_history(history)
+    history_section = build_history_section(history)
+    stats = history_stats(history)
+    if stats["total"]:
+        avg = f"{stats['avg_result']:+.1f}%" if stats["avg_result"] is not None else "n/a"
+        avg_r = f"{stats['avg_r']:+.2f}R" if stats["avg_r"] is not None else "n/a"
+        alpha = f"{stats['avg_alpha']:+.1f}%" if stats["avg_alpha"] is not None else "n/a"
+        print(f"\n📈 Suivi : {stats['total']} picks | TP1 touche: {stats['tp1_rate']}% "
+              f"| SL touche: {stats['sl_rate']}% | Resultat moyen: {avg} "
+              f"| R moyen: {avg_r} | Alpha vs SOL: {alpha}")
+        for name, b in stats["buckets"].items():
+            print(f"   Score {name} : {b['n']} picks, {b['avg_pct']:+.1f}% moyen, "
+                  f"{b['win_rate']}% gagnants")
+        if stats["provisional"]:
+            print("   ⚠ Echantillon faible — statistiques provisoires")
+
+    if args.send:
+        msg = build_telegram_message(top, changes, history_section)
+        keyboard = None
+        if pick:
+            keyboard = build_pick_keyboard(pick.get("mint"))
+        send_telegram(msg, config, keyboard=keyboard)
+
+    save_state(ranked)
+    print(f"[+] Etat sauvegarde : {STATE_PATH}")
+
+
+if __name__ == "__main__":
+    main()
