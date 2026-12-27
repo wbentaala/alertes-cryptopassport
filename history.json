@@ -11,11 +11,7 @@
       "tp3": 0.002628,
       "sl": 0.0008805999999999999,
       "high": 0.001425,
-<<<<<<< HEAD
       "low": 0.001188,
-=======
-      "low": 0.001164,
->>>>>>> 703aa19... data: picks apres exclusion des recos actives
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -23,13 +19,8 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.28,
-<<<<<<< HEAD
       "last_checked": "2026-12-27T23:00:56.371231+00:00",
       "last_price": 0.001188,
-=======
-      "last_checked": "2026-12-27T23:26:39.585095+00:00",
-      "last_price": 0.001196,
->>>>>>> 703aa19... data: picks apres exclusion des recos actives
       "paper": {
         "entry": 0.001258,
         "buys": [
@@ -62,7 +53,7 @@
       "tp2": 0.0016905,
       "tp3": 0.00329023127478,
       "sl": 0.0007888999999999999,
-      "high": 0.001129,
+      "high": 0.001127,
       "low": 0.001115,
       "tp1_hit": false,
       "tp2_hit": false,
@@ -71,13 +62,8 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-<<<<<<< HEAD
       "last_checked": "2026-12-27T23:00:56.371231+00:00",
       "last_price": 0.001115,
-=======
-      "last_checked": "2026-12-27T23:26:39.585095+00:00",
-      "last_price": 0.001129,
->>>>>>> 703aa19... data: picks apres exclusion des recos actives
       "paper": {
         "entry": 0.001127,
         "buys": [
@@ -106,11 +92,7 @@
       "tp3": 0.00731254752852,
       "sl": 0.0009092999999999999,
       "high": 0.001347,
-<<<<<<< HEAD
       "low": 0.001287,
-=======
-      "low": 0.001169,
->>>>>>> 703aa19... data: picks apres exclusion des recos actives
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -118,29 +100,20 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-<<<<<<< HEAD
       "last_checked": "2026-12-27T23:00:56.371231+00:00",
       "last_price": 0.001287,
-=======
-      "last_checked": "2026-12-27T23:26:39.585095+00:00",
-      "last_price": 0.001169,
->>>>>>> 703aa19... data: picks apres exclusion des recos actives
       "paper": {
         "entry": 0.001299,
         "buys": [
           {
             "frac": 0.5,
             "price": 0.001299
-          },
-          {
-            "frac": 0.3,
-            "price": 0.0011691
           }
         ],
         "sells": [],
-        "units": 641.5191172696946,
-        "units_bought": 641.5191172696946,
-        "cash_in": 0.8,
+        "units": 384.9114703618168,
+        "units_bought": 384.9114703618168,
+        "cash_in": 0.5,
         "cash_out": 0.0,
         "closed": null,
         "exit_price": null
