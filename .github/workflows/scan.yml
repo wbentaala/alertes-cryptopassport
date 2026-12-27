@@ -34,11 +34,18 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore state (history + classement precedent)
-        uses: actions/download-artifact@v4
-        continue-on-error: true
+        # actions/cache : le seul mecanisme fiable pour persister entre runs.
+        # (download-artifact@v4 ne peut lire que les artifacts du run courant)
+        # key unique par run -> toujours "miss" -> restore-keys prend le dernier
+        # cache existant, et le cache est re-sauvegarde automatiquement en fin de job.
+        uses: actions/cache@v4
         with:
-          name: cryptopassport-state
-          path: .
+          path: |
+            state.json
+            history.json
+          key: scan-state-${{ github.run_id }}
+          restore-keys: |
+            scan-state-
 
       - name: Run scan
         env:
@@ -50,13 +57,3 @@ jobs:
           else
             python cryptopassport_tool.py --send --top "${{ inputs.top_n || '3' }}"
           fi
-
-      - name: Save state
-        uses: actions/upload-artifact@v4
-        with:
-          name: cryptopassport-state
-          path: |
-            state.json
-            history.json
-          retention-days: 90
-          if-no-files-found: warn
