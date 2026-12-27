@@ -11,7 +11,7 @@
       "tp3": 0.002628,
       "sl": 0.0008805999999999999,
       "high": 0.001425,
-      "low": 0.001258,
+      "low": 0.001216,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19,8 +19,29 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.28,
-      "last_checked": "2026-12-27T22:04:19.272448+00:00",
-      "last_price": 0.001369
+      "last_checked": "2026-12-27T22:53:44.840128+00:00",
+      "last_price": 0.001216,
+      "paper": {
+        "entry": 0.001258,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.001258
+          }
+        ],
+        "sells": [
+          {
+            "label": "TP1",
+            "price": 0.001314
+          }
+        ],
+        "units": 278.2193958664547,
+        "units_bought": 397.456279809221,
+        "cash_in": 0.5,
+        "cash_out": 0.15667726550079492,
+        "closed": null,
+        "exit_price": null
+      }
     },
     {
       "mint": "6MQpbiTC2YcogidTmKqMLK82qvE9z5QEm7EP3AEDpump",
@@ -33,7 +54,7 @@
       "tp3": 0.00329023127478,
       "sl": 0.0007888999999999999,
       "high": 0.001127,
-      "low": 0.001127,
+      "low": 0.001115,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -41,8 +62,24 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-      "last_checked": "2026-12-27T22:04:19.272448+00:00",
-      "last_price": 0.001127
+      "last_checked": "2026-12-27T22:53:44.840128+00:00",
+      "last_price": 0.001115,
+      "paper": {
+        "entry": 0.001127,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.001127
+          }
+        ],
+        "sells": [],
+        "units": 443.6557231588288,
+        "units_bought": 443.6557231588288,
+        "cash_in": 0.5,
+        "cash_out": 0.0,
+        "closed": null,
+        "exit_price": null
+      }
     },
     {
       "mint": "9Dhqtqn6CbMobNBcEZVDD6MUNJjsxdx4RNrtKWAUSoLC",
@@ -63,8 +100,24 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-      "last_checked": "2026-12-27T22:04:19.272448+00:00",
-      "last_price": 0.001347
+      "last_checked": "2026-12-27T22:53:44.840128+00:00",
+      "last_price": 0.001328,
+      "paper": {
+        "entry": 0.001299,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.001299
+          }
+        ],
+        "sells": [],
+        "units": 384.9114703618168,
+        "units_bought": 384.9114703618168,
+        "cash_in": 0.5,
+        "cash_out": 0.0,
+        "closed": null,
+        "exit_price": null
+      }
     }
   ]
 }
