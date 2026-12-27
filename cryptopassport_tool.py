@@ -92,6 +92,28 @@ def pump_penalty(t: dict) -> float:
     return min(intensity, 1.0) * 10.0
 
 
+def dump_penalty(t: dict) -> float:
+    """Penalite 0..8 pour chute recente soutenue (couteau qui tombe).
+
+    Le backtest montre que les 2 EXTREMES de momentum sous-performent :
+    pas seulement les pumps, aussi les dumps. Un token qui chute fort
+    continue souvent de chuter. Seuils : -10%/1h, -20%/4h, -35%/24h.
+    """
+    pc = (t.get("metrics") or {}).get("price_change") or {}
+    ch1 = pc.get("1h") or 0
+    ch4 = pc.get("4h") or 0
+    ch24 = pc.get("24h") or 0
+    parts = []
+    if ch1 < -10:
+        parts.append(-ch1 / 10.0)
+    if ch4 < -20:
+        parts.append(-ch4 / 20.0)
+    if ch24 < -35:
+        parts.append(-ch24 / 35.0)
+    intensity = max(parts + [0.0])
+    return min(intensity, 1.0) * 8.0
+
+
 def score_token(t: dict) -> float:
     """Score 0-100 : plus haut = meilleure crypto.
 
@@ -129,8 +151,10 @@ def score_token(t: dict) -> float:
 
     base = s_risk + s_status + s_liq + s_hold + min(s_conc, 10)
     pump = pump_penalty(t)                        # 0..10
+    dump = dump_penalty(t)                        # 0..8
     t["pump_penalty"] = round(pump, 1)
-    return round(max(0.0, min(base - pump, 100.0)), 2)
+    t["dump_penalty"] = round(dump, 1)
+    return round(max(0.0, min(base - pump - dump, 100.0)), 2)
 
 
 def fetch_deployers(addresses: list) -> dict:
@@ -814,14 +838,21 @@ def tp_levels(t: dict) -> list:
     return [(f"TP{i + 1}", v) for i, v in enumerate(ordered)]
 
 
-def selective_picks(tokens: list, min_score: float, n: int) -> list:
-    """Tokens 'sur' : critères de sécurité + score minimum, les mieux notés."""
+def selective_picks(tokens: list, min_score: float, n: int,
+                    exclude_mints=None) -> list:
+    """Tokens 'sur' : critères de sécurité + score minimum, les mieux notés.
+
+    exclude_mints : tokens deja recommandes (position ouverte) — on ne
+    represeinte pas deux fois le meme token tant que la reco est active.
+    """
+    exclude_mints = exclude_mints or set()
     eligible = [t for t in tokens
                 if t.get("status") == "live"
                 and t.get("risk_tier") in ("clean", "caution")
                 and (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) >= 5000
                 and (t.get("volume_h24") or 0) > 0
                 and t["score"] >= min_score
+                and t.get("mint") not in exclude_mints
                 and not (t.get("deployer_warning") or "").startswith("createur marque SCAM")]
     return sorted(eligible, key=lambda t: t["score"], reverse=True)[:n]
 
@@ -887,6 +918,8 @@ def risk_factors(t: dict) -> list:
     ch4 = pc.get("4h") or 0
     if ch1 > 40 or ch4 > 80:
         r.append(f"pump récent (+{ch1:.0f}%/1h, +{ch4:.0f}%/4h) — risque de correction")
+    if ch1 < -10 or ch4 < -20:
+        r.append(f"chute récente ({ch1:+.0f}%/1h, {ch4:+.0f}%/4h) — couteau qui tombe")
     return r
 
 
@@ -1121,7 +1154,14 @@ def main():
             print(f"    {t.get('symbol')}: {t['deployer_warning']}")
 
     ranked = sorted(tokens, key=lambda t: t["score"], reverse=True)
-    picks = selective_picks(tokens, args.min_score, args.top)
+
+    # tokens deja recommandes avec position ouverte -> exclus des nouveaux picks
+    history = load_history()
+    open_mints = {r["mint"] for r in history.get("recs", []) if not r.get("closed")}
+    picks = selective_picks(tokens, args.min_score, args.top,
+                            exclude_mints=open_mints)
+    if open_mints:
+        print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
     pick = picks[0] if picks else None
 
     changes = compare_with_state(ranked)
@@ -1143,7 +1183,6 @@ def main():
 
     # Suivi des recommandations (tous les picks, pas seulement le #1)
     sol_price = get_sol_price()
-    history = load_history()
     new_recs = record_recommendation(history, picks, sol_price=sol_price)
     if new_recs:
         print(f"[+] {len(new_recs)} nouvelle(s) recommandation(s) enregistree(s) : "
