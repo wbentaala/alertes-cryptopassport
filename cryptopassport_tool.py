@@ -347,38 +347,42 @@ def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
     return False
 
 
-def record_recommendation(history: dict, pick: dict, sol_price=None):
-    """Enregistre le best pick s'il n'est pas deja recommande."""
-    if not pick:
-        return False
-    mint = pick.get("mint")
-    for rec in history["recs"]:
-        if rec["mint"] == mint:
-            return False  # deja suivi
-    price = pick.get("price_now") or pick.get("price_usd")
-    if not price:
-        return False
-    tps = dict(tp_levels(pick))
-    history["recs"].append({
-        "mint": mint,
-        "symbol": pick.get("symbol"),
-        "recommended_at": datetime.now(timezone.utc).isoformat(),
-        "entry_price": price,
-        "score": pick["score"],
-        "tp1": tps.get("TP1"),
-        "tp2": tps.get("TP2"),
-        "tp3": tps.get("TP3"),
-        "sl": price * 0.7,
-        "high": price,
-        "low": price,
-        "tp1_hit": False, "tp2_hit": False, "tp3_hit": False,
-        "closed": None,
-        "result_pct": None,
-        "result_r": None,
-        "sol_at_entry": sol_price,
-        "last_checked": datetime.now(timezone.utc).isoformat(),
-    })
-    return True
+def record_recommendation(history: dict, picks, sol_price=None):
+    """Enregistre TOUS les picks non deja suivis. Retourne la liste des nouveaux symboles."""
+    if not picks:
+        return []
+    if isinstance(picks, dict):
+        picks = [picks]
+    new_syms = []
+    for pick in picks:
+        mint = pick.get("mint")
+        if not mint or any(rec["mint"] == mint for rec in history["recs"]):
+            continue  # deja suivi
+        price = pick.get("price_now") or pick.get("price_usd")
+        if not price:
+            continue
+        tps = dict(tp_levels(pick))
+        history["recs"].append({
+            "mint": mint,
+            "symbol": pick.get("symbol"),
+            "recommended_at": datetime.now(timezone.utc).isoformat(),
+            "entry_price": price,
+            "score": pick["score"],
+            "tp1": tps.get("TP1"),
+            "tp2": tps.get("TP2"),
+            "tp3": tps.get("TP3"),
+            "sl": price * 0.7,
+            "high": price,
+            "low": price,
+            "tp1_hit": False, "tp2_hit": False, "tp3_hit": False,
+            "closed": None,
+            "result_pct": None,
+            "result_r": None,
+            "sol_at_entry": sol_price,
+            "last_checked": datetime.now(timezone.utc).isoformat(),
+        })
+        new_syms.append(pick.get("symbol"))
+    return new_syms
 
 
 def update_history(history: dict, price_map: dict, sol_price=None):
@@ -1007,11 +1011,13 @@ def main():
         json.dump(picks, f, indent=2, ensure_ascii=False)
     print(f"\n[+] Export : {args.export}")
 
-    # Suivi des recommandations
+    # Suivi des recommandations (tous les picks, pas seulement le #1)
     sol_price = get_sol_price()
     history = load_history()
-    if record_recommendation(history, pick, sol_price=sol_price):
-        print(f"[+] Nouvelle recommandation enregistree : {pick.get('symbol')}")
+    new_recs = record_recommendation(history, picks, sol_price=sol_price)
+    if new_recs:
+        print(f"[+] {len(new_recs)} nouvelle(s) recommandation(s) enregistree(s) : "
+              f"{', '.join(str(s) for s in new_recs)}")
     price_map = {t.get("mint"): (t.get("price_now") or t.get("price_usd"))
                  for t in tokens if (t.get("price_now") or t.get("price_usd"))}
     update_history(history, price_map, sol_price=sol_price)
