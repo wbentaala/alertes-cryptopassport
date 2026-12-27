@@ -15,7 +15,7 @@ on:
         default: "3"
 
 permissions:
-  contents: read
+  contents: write      # necessaire pour archiver l'historique dans le repo
   actions: read
 
 jobs:
@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -56,4 +58,18 @@ jobs:
             python cryptopassport_tool.py --history-only --send
           else
             python cryptopassport_tool.py --send --top "${{ inputs.top_n || '3' }}"
+          fi
+
+      - name: Archive history in repo
+        # Archive durable : git conserve l'historique indefiniment, meme si le
+        # cache est purge. Commit uniquement si les fichiers ont change.
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json history.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau a archiver"
+          else
+            git commit -m "data: historique $(date -u +%Y-%m-%d_%H:%M UTC)"
+            git push
           fi
