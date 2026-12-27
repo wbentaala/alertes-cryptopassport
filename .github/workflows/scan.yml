@@ -5,8 +5,12 @@ on:
   # (heure de Paris exacte,ete/hiver) qui declenche ce workflow via workflow_dispatch.
   workflow_dispatch:        # lancement manuel ou via Worker possible
     inputs:
+      mode:
+        description: "scan (selectif) ou audit (verification de l'historique)"
+        required: false
+        default: "scan"
       top_n:
-        description: "Nombre de tokens selects a envoyer"
+        description: "Nombre de tokens selects a envoyer (mode scan)"
         required: false
         default: "3"
 
@@ -40,7 +44,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python cryptopassport_tool.py --send --top "${{ inputs.top_n || '3' }}"
+        run: |
+          if [ "${{ inputs.mode || 'scan' }}" = "audit" ]; then
+            python cryptopassport_tool.py --history-only --send
+          else
+            python cryptopassport_tool.py --send --top "${{ inputs.top_n || '3' }}"
+          fi
 
       - name: Save state
         uses: actions/upload-artifact@v4

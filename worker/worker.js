@@ -21,6 +21,7 @@
  */
 
 const COMMANDS = new Set(["go", "/go", "scan", "/scan", "start"]);
+const AUDIT_COMMANDS = new Set(["audit", "/audit", "histo", "/histo", "verif", "/verif"]);
 
 // Heures de Paris ou scanner (toutes les 2h de 8h a 24h ; 24h = 0h du jour suivant)
 const SCAN_HOURS_PARIS = new Set([0, 8, 10, 12, 14, 16, 18, 20, 22]);
@@ -93,12 +94,22 @@ export default {
 
     const text = msg.text.trim().toLowerCase();
 
-    // 3) Si commande de scan -> declencher GitHub Actions
+    // 3) Commandes -> declencher GitHub Actions
     if (COMMANDS.has(text)) {
-      const ok = await triggerGitHub(env);
+      const ok = await triggerGitHub(env, { mode: "scan" });
       await notifyTelegram(env.TELEGRAM_BOT_TOKEN, chatId, ok
         ? "🚀 Scan GitHub Actions lance, rapport dans ~1 minute..."
         : "❌ Erreur au lancement du scan (voir logs Worker)");
+    } else if (AUDIT_COMMANDS.has(text)) {
+      const ok = await triggerGitHub(env, { mode: "audit" });
+      await notifyTelegram(env.TELEGRAM_BOT_TOKEN, chatId, ok
+        ? "🔍 Audit de l'historique lance, rapport dans ~1 minute..."
+        : "❌ Erreur au lancement de l'audit (voir logs Worker)");
+    } else {
+      await notifyTelegram(
+        env.TELEGRAM_BOT_TOKEN, chatId,
+        "Commandes :\n• go — lancer un scan\n• audit — verifier l'historique des reco"
+      );
     }
 
     // Telegram attend 200 rapidement
@@ -106,7 +117,7 @@ export default {
   },
 };
 
-async function triggerGitHub(env) {
+async function triggerGitHub(env, inputs) {
   const workflow = env.GITHUB_WORKFLOW || "scan.yml";
   const ref = env.GITHUB_REF || "main";
   const url = `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${workflow}/dispatches`;
@@ -120,7 +131,7 @@ async function triggerGitHub(env) {
         "Content-Type": "application/json",
         "User-Agent": "cryptopassport-worker",
       },
-      body: JSON.stringify({ ref }),
+      body: JSON.stringify({ ref, inputs: inputs || {} }),
     });
     return r.status === 204;
   } catch {

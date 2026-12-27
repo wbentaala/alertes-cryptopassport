@@ -954,6 +954,9 @@ def main():
         history = load_history()
         if not history.get("recs"):
             print("[i] Aucune recommandation enregistree pour l'instant.")
+            if args.send:
+                send_telegram("📭 Aucune recommandation a auditer pour l'instant.\n"
+                              "Les picks apparaissent apres les premiers scans.", config)
             return
         audits = audit_history(history)
         report = format_audit_report(audits)
