@@ -77,8 +77,33 @@ def momentum_score(t: dict) -> float:
     return 0.30 * s_buy + 0.25 * s_trend + 0.20 * s_vol + 0.25 * s_4h
 
 
+def pump_penalty(t: dict) -> float:
+    """Penalite 0..10 pour pump recent extreme.
+
+    Backtest : les tokens qui viennent de fortement monter sont les PIRES a
+    +6h (mean reversion / pump-and-dump). Courir apres un pump = perdant.
+    Seuil : +40% en 1h, +80% en 4h, ou +150% en 24h => penalite maximale.
+    """
+    pc = (t.get("metrics") or {}).get("price_change") or {}
+    ch1 = pc.get("1h") or 0
+    ch4 = pc.get("4h") or 0
+    ch24 = pc.get("24h") or 0
+    intensity = max(ch1 / 40.0, ch4 / 80.0, ch24 / 150.0, 0.0)
+    return min(intensity, 1.0) * 10.0
+
+
 def score_token(t: dict) -> float:
-    """Score 0-100 : plus haut = meilleure crypto."""
+    """Score 0-100 : plus haut = meilleure crypto.
+
+    Recalibre d'apres le backtest (86k points de decision) :
+      - risque (35)   : valide (corr -0.115, bas=bon)
+      - holders (25)  : signal le plus predictif (corr +0.139) — augmente
+      - statut (15)   : securite (live vs rugged)
+      - liquidite (15): securite (sortie possible)
+      - concentration (10) : securite (top10, lp_burned...)
+      - momentum : SUPPRIME du score (corr -0.047 = contre-productif),
+        remplace par une penalite de pump extreme (0..10).
+    """
     risk_score = t.get("risk_score")
     if risk_score is None:
         risk_score = 100  # non analyse = suspect
@@ -89,7 +114,8 @@ def score_token(t: dict) -> float:
     s_liq = min(math.log1p(liq) / math.log(200_000), 1.0) * 15  # 15 pts
 
     holders = t.get("holders") or 0
-    s_hold = min(holders / 2000, 1.0) * 10        # 10 pts
+    # echelle log pour bien repartir les tokens entre 0 et ~20k holders
+    s_hold = min(math.log1p(holders) / math.log(20_000), 1.0) * 25  # 25 pts
 
     top10 = t.get("top10_pct")
     if top10 is None:
@@ -101,8 +127,10 @@ def score_token(t: dict) -> float:
         if t.get(flag):
             s_conc += pts / 3 * 10 / 3
 
-    s_mom = momentum_score(t) * 15                # 15 pts
-    return round(min(s_risk + s_status + s_liq + s_hold + min(s_conc, 10) + s_mom, 100), 2)
+    base = s_risk + s_status + s_liq + s_hold + min(s_conc, 10)
+    pump = pump_penalty(t)                        # 0..10
+    t["pump_penalty"] = round(pump, 1)
+    return round(max(0.0, min(base - pump, 100.0)), 2)
 
 
 def fetch_deployers(addresses: list) -> dict:
@@ -720,6 +748,11 @@ def risk_factors(t: dict) -> list:
     ath = t.get("ath_price")
     if price and ath and price < ath * 0.5:
         r.append(f"prix -{(1 - price / ath) * 100:.0f}% vs ATH (momentum passé)")
+    pc = m.get("price_change") or {}
+    ch1 = pc.get("1h") or 0
+    ch4 = pc.get("4h") or 0
+    if ch1 > 40 or ch4 > 80:
+        r.append(f"pump récent (+{ch1:.0f}%/1h, +{ch4:.0f}%/4h) — risque de correction")
     return r
 
 

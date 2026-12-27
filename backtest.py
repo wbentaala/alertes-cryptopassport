@@ -195,6 +195,15 @@ def main():
                 if hold:
                     q += 0.30 * min(hold / 2000, 1)
                 pt["quality"] = q
+                # philosophie RECALIBREE (comme le nouveau score_token) :
+                # holders augmente (echelle log) + penalite de pump extreme
+                qn = 0.35 * (1 - risk / 100)
+                if liq > 0:
+                    qn += 0.15 * min(math.log1p(liq) / math.log(200000), 1)
+                if hold:
+                    qn += 0.25 * min(math.log1p(hold) / math.log(20000), 1)
+                pump = min(max(mom / 0.40, 0.0), 1.0) * 0.10
+                pt["quality_new"] = qn - pump
             points.append(pt)
 
     print(f"[+] {len(points)} points de decision\n")
@@ -210,7 +219,8 @@ def main():
         ("momentum", "Momentum passe", "up"),
         ("liquidity", "Liquidite", "up"),
         ("holders", "Holders", "up"),
-        ("quality", "QUALITE composite", "up"),
+        ("quality", "QUALITE composite (ancien)", "up"),
+        ("quality_new", "QUALITE recalibree (nouveau)", "up"),
     ]
     for h in horizons:
         key = f"h{h}"
