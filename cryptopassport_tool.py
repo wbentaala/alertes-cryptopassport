@@ -324,6 +324,96 @@ def _close_rec(rec: dict, status: str, exit_price: float, sol_price=None):
     rec["sol_at_close"] = sol_price
 
 
+# --- Paper trading : simulation de la position reelle (plan suivi a la lettre) ---
+
+# (fraction du capital, facteur de prix vs entree) — achats par tranches
+BUY_PLAN = [(0.50, 1.00), (0.30, 0.90), (0.20, 0.80)]
+# ventes partielles : fraction des unites courantes ; TP3/SL/timeout = solde
+SELL_PLAN = [("TP1", 0.30), ("TP2", 0.40)]
+
+
+def new_paper(entry_price: float) -> dict:
+    return {"entry": entry_price, "buys": [], "sells": [],
+            "units": 0.0, "units_bought": 0.0,
+            "cash_in": 0.0, "cash_out": 0.0,
+            "closed": None, "exit_price": None}
+
+
+def paper_step(rec: dict, price: float):
+    """Avance la position simulee avec un nouveau prix.
+
+    Idempotent : les niveaux sont des passages one-shot (limite d'ordre),
+    rejouer la meme serie de prix ne compte rien en double.
+    Regles conservatrices : les ordres s'executent a leur niveau limite,
+    jamais a un meilleur prix.
+    """
+    p = rec.get("paper")
+    if not p:
+        p = rec["paper"] = new_paper(rec["entry_price"])
+    if p["closed"]:
+        return
+    entry = p["entry"]
+
+    # 1) achats : tranche remplie si le prix touche ou passe sous sa limite
+    for idx, (frac, factor) in enumerate(BUY_PLAN):
+        if idx < len(p["buys"]):
+            continue
+        limit = entry * factor
+        if price <= limit:
+            p["buys"].append({"frac": frac, "price": limit})
+            p["units"] += frac / limit
+            p["units_bought"] += frac / limit
+            p["cash_in"] += frac
+
+    # 2) ventes aux TP (fraction des unites courantes)
+    if p["units"] > 0:
+        for label, frac in SELL_PLAN:
+            level = rec.get(label.lower())
+            already = any(s["label"] == label for s in p["sells"])
+            if level and not already and price >= level:
+                sold = p["units"] * frac
+                p["units"] -= sold
+                p["cash_out"] += sold * level
+                p["sells"].append({"label": label, "price": level})
+
+    # 3) stop loss : tout vendre au niveau du SL
+    if p["units"] > 0 and price <= rec["sl"]:
+        p["cash_out"] += p["units"] * rec["sl"]
+        p["units"] = 0.0
+        p["closed"] = "SL"
+        p["exit_price"] = rec["sl"]
+        return
+
+    # 4) TP3 = sortie totale
+    tp3 = rec.get("tp3")
+    if tp3 and p["units"] > 0 and price >= tp3:
+        p["cash_out"] += p["units"] * tp3
+        p["units"] = 0.0
+        p["closed"] = "EXIT"
+        p["exit_price"] = tp3
+
+
+def paper_close_at(rec: dict, price: float, label: str = "TIMEOUT"):
+    """Ferme la position simulee au prix courant (timeout)."""
+    p = rec.get("paper")
+    if not p or p["closed"]:
+        return
+    if p["units"] > 0:
+        p["cash_out"] += p["units"] * price
+        p["units"] = 0.0
+    p["closed"] = label
+    p["exit_price"] = price
+
+
+def paper_pnl(rec: dict, last_price=None):
+    """P&L de la position simulee en % du capital engage (realise + valorise)."""
+    p = rec.get("paper")
+    if not p or not p.get("cash_in"):
+        return None
+    value = p["cash_out"] + p["units"] * (last_price or 0)
+    return round((value / p["cash_in"] - 1) * 100, 1)
+
+
 def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
     """Rejoue les snapshots chronologiques : detecte TP/SL entre deux scans.
 
@@ -333,6 +423,7 @@ def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
     for _ts, price in snapshots:
         rec["high"] = max(rec.get("high") or entry, price)
         rec["low"] = min(rec.get("low") or entry, price)
+        paper_step(rec, price)
         if price <= sl:
             _close_rec(rec, "SL", sl, sol_price)
             return True
@@ -362,7 +453,7 @@ def record_recommendation(history: dict, picks, sol_price=None):
         if not price:
             continue
         tps = dict(tp_levels(pick))
-        history["recs"].append({
+        rec = {
             "mint": mint,
             "symbol": pick.get("symbol"),
             "recommended_at": datetime.now(timezone.utc).isoformat(),
@@ -380,7 +471,10 @@ def record_recommendation(history: dict, picks, sol_price=None):
             "result_r": None,
             "sol_at_entry": sol_price,
             "last_checked": datetime.now(timezone.utc).isoformat(),
-        })
+            "paper": new_paper(price),
+        }
+        history["recs"].append(rec)
+        paper_step(rec, price)  # la 1ere tranche s'execute a l'entree
         new_syms.append(pick.get("symbol"))
     return new_syms
 
@@ -392,6 +486,11 @@ def update_history(history: dict, price_map: dict, sol_price=None):
         if rec.get("closed"):
             continue
         rec["last_checked"] = now.isoformat()
+
+        # migration : paper state pour les recos creees avant la fonctionnalite
+        if "paper" not in rec:
+            rec["paper"] = new_paper(rec["entry_price"])
+            paper_step(rec, rec["entry_price"])  # 1ere tranche a l'entree
 
         # 1) replay chronologique des snapshots depuis la recommandation
         snapshots = fetch_snapshots_since(rec["mint"], rec["recommended_at"])
@@ -407,6 +506,7 @@ def update_history(history: dict, price_map: dict, sol_price=None):
         rec["last_price"] = price
         rec["high"] = max(rec.get("high") or 0, price)
         rec["low"] = min(rec.get("low") or price, price)
+        paper_step(rec, price)
 
         if rec.get("tp1") and price >= rec["tp1"]:
             rec["tp1_hit"] = True
@@ -422,6 +522,7 @@ def update_history(history: dict, price_map: dict, sol_price=None):
             _close_rec(rec, "SL", rec["sl"], sol_price)
         elif age_days >= MAX_REC_DAYS:
             _close_rec(rec, "TIMEOUT", price, sol_price)
+            paper_close_at(rec, price, "TIMEOUT")
 
 
 SCORE_BUCKETS = [(60, 70), (70, 80), (80, 90), (90, 101)]
@@ -464,6 +565,15 @@ def history_stats(history: dict) -> dict:
         "buckets": buckets,
         "provisional": len(closed) < 5,
     }
+    # paper trading : P&L de la strategie complete (realise si cloture,
+    # valorise au dernier prix connu si ouverte)
+    pnls = []
+    for r in recs:
+        pnl = paper_pnl(r, r.get("last_price"))
+        if pnl is not None:
+            pnls.append(pnl)
+    stats["paper_avg"] = round(sum(pnls) / len(pnls), 1) if pnls else None
+    stats["paper_win"] = round(100 * sum(p > 0 for p in pnls) / len(pnls)) if pnls else None
     return stats
 
 
@@ -486,6 +596,11 @@ def build_history_section(history: dict) -> str:
             f"   🛑 SL touche: {stats['sl_rate']}% | Resultat moyen: "
             f"<b>{stats['avg_result']:+.1f}%</b>{r_txt}{a_txt}"
         )
+        if stats.get("paper_avg") is not None:
+            lines.append(
+                f"   💰 <b>Plan simulé</b> (tranches réelles): "
+                f"<b>{stats['paper_avg']:+.1f}%</b> moyen, {stats['paper_win']}% gagnants"
+            )
         if stats["buckets"]:
             b = " | ".join(f"{k}: {v['avg_pct']:+.0f}% ({v['n']})"
                            for k, v in stats["buckets"].items())
@@ -626,6 +741,21 @@ def format_audit_report(audits: list) -> str:
         if a["sl_ts"]:
             touched.append(f"SL le {_fmt_ts(a['sl_ts'])}")
         lines.append("   Atteints: " + (", ".join(touched) if touched else "rien"))
+        # plan simule (tranches d'achat/vente executees)
+        p = rec.get("paper")
+        if p and p.get("cash_in"):
+            pnl = paper_pnl(rec, a.get("current") or rec.get("last_price"))
+            ub = p.get("units_bought") or 0
+            avg = p["cash_in"] / ub if ub else None
+            avg_txt = ""
+            if avg:
+                avg_txt = (f" | prix moyen {fmt_price(avg)} "
+                           f"({(avg / rec['entry_price'] - 1) * 100:+.0f}% vs entrée)")
+            state_txt = f" ({p['closed']})" if p.get("closed") else " (en cours)"
+            lines.append(
+                f"   💰 Plan simulé: {len(p.get('buys') or [])}/3 tranches{avg_txt} "
+                f"| P&L: <b>{pnl:+.1f}%</b>{state_txt}"
+            )
         if a["n_snapshots"] == 0:
             lines.append("   ⚠️ Couverture snapshots nulle : le site n'a pas historise ce "
                          "token — verification limitee au prix courant uniquement.")
@@ -1034,6 +1164,9 @@ def main():
         for name, b in stats["buckets"].items():
             print(f"   Score {name} : {b['n']} picks, {b['avg_pct']:+.1f}% moyen, "
                   f"{b['win_rate']}% gagnants")
+        if stats.get("paper_avg") is not None:
+            print(f"   💰 Plan simulé : {stats['paper_avg']:+.1f}% moyen, "
+                  f"{stats['paper_win']}% gagnants")
         if stats["provisional"]:
             print("   ⚠ Echantillon faible — statistiques provisoires")
 
