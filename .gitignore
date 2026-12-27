@@ -1,11 +1,10 @@
-# Secrets et donnees locales
+# Secrets uniquement (l'historique est archive dans le repo volontairement)
 config.json
-state.json
-history.json
 top_tokens.json
 *.bak
 listener.log
 listener_err.log
+__pycache__/
 
 # Python
 __pycache__/
