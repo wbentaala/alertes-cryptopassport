@@ -175,6 +175,9 @@ def main():
                         if not ok:
                             send_message(token, chat_id,
                                          "❌ Erreur pendant le scan, voir les logs")
+                        else:
+                            send_message(token, chat_id,
+                                         "✅ Scan termine, aucun token qualifie cette fois-ci.")
                     scanning = False
 
                 elif text in STOP_WORDS:
