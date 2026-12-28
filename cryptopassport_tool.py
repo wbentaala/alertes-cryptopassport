@@ -772,7 +772,13 @@ def audit_rec(rec: dict, live_price=None) -> dict:
             sl_ts = ts
         for key in ("tp1", "tp2", "tp3"):
             lvl = rec.get(key)
-            if lvl and price >= lvl and key not in first_hit:
+            if not lvl or key in first_hit:
+                continue
+            # si la position a ete fermee au SL plus tot, les TP touches
+            # APRES la cloture ne comptent pas (position deja sortie)
+            if sl_ts is not None and rec.get("closed") == "SL" and ts > sl_ts:
+                continue
+            if price >= lvl:
                 first_hit[key] = ts
 
     # Prix courant = derniere observation (miroir de update_history)
@@ -862,8 +868,13 @@ def format_audit_report(audits: list) -> str:
         # ce qui a vraiment ete touche
         touched = []
         for k in ("tp1", "tp2", "tp3"):
-            if k in a["first_hit"]:
-                touched.append(f"{k.upper()} le {_fmt_ts(a['first_hit'][k])}")
+            ts = a["first_hit"].get(k)
+            if not ts:
+                continue
+            suffix = ""
+            if a["sl_ts"] and ts != "live" and ts > a["sl_ts"]:
+                suffix = " (apres SL, non compte)"
+            touched.append(f"{k.upper()} le {_fmt_ts(ts)}{suffix}")
         if a["sl_ts"]:
             touched.append(f"SL le {_fmt_ts(a['sl_ts'])}")
         lines.append("   Atteints: " + (", ".join(touched) if touched else "rien"))
