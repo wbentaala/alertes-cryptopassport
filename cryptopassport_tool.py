@@ -3,6 +3,7 @@ import json
 import math
 import os
 import sys
+import time
 import argparse
 from datetime import datetime, timezone
 
@@ -24,6 +25,7 @@ ANON_KEY = ("eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9."
             "36kfF1xPCF_Uh1hsoXXVC3uo4f0HxlKZ8vmnnDJzcOI")
 
 HEADERS = {"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"}
+DEX_URL = "https://api.dexscreener.com/tokens/v1/solana"
 
 # risk_score: 0 = parfait, 100 = danger (cf. donnees du site)
 TIER_RANK = {"clean": 0, "caution": 1, "high": 2, "danger": 3}
@@ -114,6 +116,104 @@ def dump_penalty(t: dict) -> float:
     return min(intensity, 1.0) * 8.0
 
 
+def ath_penalty(t: dict) -> float:
+    """Penalite 0..15 selon la distance a l'ATH.
+
+    Un token qui a deja perdu la moitie de son pic est statistiquement
+    en declin structurel (cas Pilly -59%, SOLC -64%). Doux au-dela de
+    -40%, dur en-dessous de -55%.
+    """
+    price = t.get("price_now") or t.get("price_usd") or 0
+    ath = t.get("ath_price")
+    if not ath or not price:
+        return 0.0
+    ratio = price / ath
+    if ratio >= 0.6:
+        return 0.0
+    if ratio >= 0.45:
+        return round((0.6 - ratio) / 0.15 * 6, 1)      # 0..6 pts
+    return round(6 + (0.45 - ratio) / 0.45 * 9, 1)      # 6..15 pts
+
+
+def fetch_dexscreener(mints: list) -> dict:
+    """Donnees DexScreener par batch (30 mints max par appel).
+
+    Retourne {mint: pair} — la paire la plus liquide pour chaque mint.
+    """
+    result = {}
+    mints = [m for m in mints if m]
+    for i in range(0, len(mints), 30):
+        chunk = mints[i:i + 30]
+        try:
+            r = requests.get(f"{DEX_URL}/" + ",".join(chunk), timeout=25,
+                             headers={"accept": "application/json"})
+            if not r.ok:
+                continue
+            for pair in r.json():
+                mint = (pair.get("baseToken") or {}).get("address")
+                if not mint:
+                    continue
+                liq = (pair.get("liquidity") or {}).get("usd") or 0
+                cur = result.get(mint)
+                if cur is None or liq > cur.get("_liq", 0):
+                    pair["_liq"] = liq
+                    result[mint] = pair
+        except requests.RequestException:
+            continue
+    return result
+
+
+def dex_enrich(t: dict, pair: dict):
+    """Extrait les criteres DexScreener utiles dans t['dex']."""
+    pc = pair.get("priceChange") or {}
+    vol = pair.get("volume") or {}
+    tx = pair.get("txns") or {}
+    h1t = tx.get("h1") or {}
+    h24t = tx.get("h24") or {}
+    created = pair.get("pairCreatedAt")
+    age_days = (time.time() * 1000 - created) / 86400000 if created else None
+    info = pair.get("info") or {}
+    t["dex"] = {
+        "ch_h6": pc.get("h6"), "ch_h24": pc.get("h24"),
+        "vol_h1": vol.get("h1"), "vol_h6": vol.get("h6"),
+        "vol_h24": vol.get("h24"),
+        "buys_h1": h1t.get("buys"), "sells_h1": h1t.get("sells"),
+        "buys_h24": h24t.get("buys"), "sells_h24": h24t.get("sells"),
+        "fdv": pair.get("fdv"),
+        "age_days": round(age_days, 1) if age_days else None,
+        "socials": len(info.get("socials") or []) + len(info.get("websites") or []),
+    }
+
+
+def dex_penalty(t: dict):
+    """Penalite (0..12) + raisons, basee sur les criteres DexScreener."""
+    d = t.get("dex")
+    if not d:
+        return 0.0, []
+    pen = 0.0
+    reasons = []
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    vol = d.get("vol_h24") or 0
+    if liq > 0 and vol and vol / liq < 0.01:
+        pen += 5
+        reasons.append("volume mort (<1% de la liquidite/jour)")
+    b, s = d.get("buys_h24") or 0, d.get("sells_h24") or 0
+    if b + s >= 20 and b / (b + s) < 0.35:
+        pen += 5
+        reasons.append("pression vendeuse dominante (achats <35%)")
+    if (d.get("ch_h6") or 0) < -15 and (d.get("ch_h24") or 0) < -20:
+        pen += 5
+        reasons.append("baisse confirmee 6h ET 24h")
+    if not t.get("socials") and not d.get("socials"):
+        pen += 4
+        reasons.append("aucun social ni site web")
+    age = d.get("age_days")
+    if age is not None and age < 2:
+        pen += 3
+        reasons.append(f"token tres jeune ({age:.0f} jour)")
+    return min(pen, 12.0), reasons
+
+
 def score_token(t: dict) -> float:
     """Score 0-100 : plus haut = meilleure crypto.
 
@@ -152,9 +252,11 @@ def score_token(t: dict) -> float:
     base = s_risk + s_status + s_liq + s_hold + min(s_conc, 10)
     pump = pump_penalty(t)                        # 0..10
     dump = dump_penalty(t)                        # 0..8
+    ath = ath_penalty(t)                          # 0..15
     t["pump_penalty"] = round(pump, 1)
     t["dump_penalty"] = round(dump, 1)
-    return round(max(0.0, min(base - pump - dump, 100.0)), 2)
+    t["ath_penalty"] = ath
+    return round(max(0.0, min(base - pump - dump - ath, 100.0)), 2)
 
 
 def fetch_deployers(addresses: list) -> dict:
@@ -839,21 +941,36 @@ def tp_levels(t: dict) -> list:
 
 
 def selective_picks(tokens: list, min_score: float, n: int,
-                    exclude_mints=None) -> list:
+                    exclude_mints=None, max_dd: float = None) -> list:
     """Tokens 'sur' : critères de sécurité + score minimum, les mieux notés.
 
     exclude_mints : tokens deja recommandes (position ouverte) — on ne
     represeinte pas deux fois le meme token tant que la reco est active.
+    max_dd : drawdown max vs ATH en % (ex: 60 = prix >= 40% de l'ATH).
     """
     exclude_mints = exclude_mints or set()
-    eligible = [t for t in tokens
-                if t.get("status") == "live"
-                and t.get("risk_tier") in ("clean", "caution")
-                and (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) >= 5000
-                and (t.get("volume_h24") or 0) > 0
-                and t["score"] >= min_score
-                and t.get("mint") not in exclude_mints
-                and not (t.get("deployer_warning") or "").startswith("createur marque SCAM")]
+    eligible = []
+    for t in tokens:
+        if t.get("status") != "live":
+            continue
+        if t.get("risk_tier") not in ("clean", "caution"):
+            continue
+        if (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) < 5000:
+            continue
+        if not (t.get("volume_h24") or 0) > 0:
+            continue
+        if t["score"] < min_score:
+            continue
+        if t.get("mint") in exclude_mints:
+            continue
+        if (t.get("deployer_warning") or "").startswith("createur marque SCAM"):
+            continue
+        if max_dd is not None:
+            price = t.get("price_now") or t.get("price_usd") or 0
+            ath = t.get("ath_price")
+            if ath and price and (1 - price / ath) * 100 > max_dd:
+                continue
+        eligible.append(t)
     return sorted(eligible, key=lambda t: t["score"], reverse=True)[:n]
 
 
@@ -920,6 +1037,8 @@ def risk_factors(t: dict) -> list:
         r.append(f"pump récent (+{ch1:.0f}%/1h, +{ch4:.0f}%/4h) — risque de correction")
     if ch1 < -10 or ch4 < -20:
         r.append(f"chute récente ({ch1:+.0f}%/1h, {ch4:+.0f}%/4h) — couteau qui tombe")
+    for reason in t.get("dex_reasons") or []:
+        r.append(reason)
     return r
 
 
@@ -973,11 +1092,24 @@ def build_token_block(t: dict, rank: int) -> str:
         f"| {t.get('status')} | 💧 {fmt_usd(liq)} | 👥 {t.get('holders') or 0} "
         f"| Top10 {f'{top10:.0f}%' if top10 is not None else 'n/a'} "
         f"| 📈 {potential(t)} | ⚡ {t.get('momentum', 'n/a')}",
-        build_justification(t),
-        build_trade_plan(t),
-        f"   🔗 https://dexscreener.com/solana/{t.get('mint')}",
-        "",
     ]
+    # criteres DexScreener
+    d = t.get("dex")
+    if d:
+        age = d.get("age_days")
+        vol = d.get("vol_h24") or 0
+        turnover = vol / liq * 100 if liq else None
+        b, s = d.get("buys_h24") or 0, d.get("sells_h24") or 0
+        bp = b / (b + s) * 100 if b + s else None
+        dex_txt = "   ⏳ "
+        dex_txt += f"{age:.0f}j | " if age is not None else "?j | "
+        dex_txt += f"vol/liq {turnover:.0f}% | " if turnover is not None else ""
+        dex_txt += f"achats {bp:.0f}% (24h)" if bp is not None else ""
+        lines.append(dex_txt)
+    lines.append(build_justification(t))
+    lines.append(build_trade_plan(t))
+    lines.append(f"   🔗 https://dexscreener.com/solana/{t.get('mint')}")
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -1088,6 +1220,8 @@ def main():
                    help="nombre de tokens selects a envoyer")
     p.add_argument("--min-score", type=float, default=sc.get("min_score", 75),
                    help="score minimum pour etre qualifie")
+    p.add_argument("--max-dd", type=float, default=sc.get("max_ath_drawdown_pct", 60),
+                   help="drawdown max vs ATH en %% (ex: 60 = prix >= 40%% de l'ATH)")
     p.add_argument("--export", default=os.path.join(
         os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
     p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
@@ -1158,10 +1292,27 @@ def main():
     # tokens deja recommandes avec position ouverte -> exclus des nouveaux picks
     history = load_history()
     open_mints = {r["mint"] for r in history.get("recs", []) if not r.get("closed")}
-    picks = selective_picks(tokens, args.min_score, args.top,
-                            exclude_mints=open_mints)
+
+    # pool elargi de candidats -> enrichissement DexScreener -> picks finaux
+    candidates = selective_picks(tokens, args.min_score, 40,
+                                 exclude_mints=open_mints, max_dd=args.max_dd)
     if open_mints:
         print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
+
+    if candidates:
+        dex_data = fetch_dexscreener([t.get("mint") for t in candidates])
+        print(f"[+] Enrichissement DexScreener : {len(dex_data)}/{len(candidates)} paires")
+        for t in candidates:
+            pair = dex_data.get(t.get("mint"))
+            if pair:
+                dex_enrich(t, pair)
+            dp, reasons = dex_penalty(t)
+            t["dex_penalty"] = round(dp, 1)
+            t["dex_reasons"] = reasons
+            if dp:
+                t["score"] = round(max(0.0, min(t["score"] - dp, 100.0)), 2)
+
+    picks = sorted(candidates, key=lambda t: t["score"], reverse=True)[:args.top]
     pick = picks[0] if picks else None
 
     changes = compare_with_state(ranked)
