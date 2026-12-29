@@ -175,7 +175,7 @@ def dex_enrich(t: dict, pair: dict):
     age_days = (time.time() * 1000 - created) / 86400000 if created else None
     info = pair.get("info") or {}
     t["dex"] = {
-        "ch_h6": pc.get("h6"), "ch_h24": pc.get("h24"),
+        "ch_h1": pc.get("h1"), "ch_h6": pc.get("h6"), "ch_h24": pc.get("h24"),
         "vol_h1": vol.get("h1"), "vol_h6": vol.get("h6"),
         "vol_h24": vol.get("h24"),
         "buys_h1": h1t.get("buys"), "sells_h1": h1t.get("sells"),
@@ -411,17 +411,19 @@ def fetch_price_dexscreener(mint: str):
     return None
 
 
-def get_sol_price():
-    """Prix SOL courant (CoinGecko, sans cle) pour calculer l'alpha."""
+def get_sol_market():
+    """Prix SOL + variation 24h (CoinGecko, sans cle) pour l'alpha et le regime."""
     try:
         r = requests.get(
             "https://api.coingecko.com/api/v3/simple/price",
-            params={"ids": "solana", "vs_currencies": "usd"}, timeout=15)
+            params={"ids": "solana", "vs_currencies": "usd",
+                    "include_24hr_change": "true"}, timeout=15)
         if r.ok:
-            return r.json()["solana"]["usd"]
+            d = r.json()["solana"]
+            return d.get("usd"), d.get("usd_24h_change")
     except (requests.RequestException, KeyError, ValueError):
         pass
-    return None
+    return None, None
 
 
 def fetch_snapshots_since(mint: str, since_iso: str) -> list:
@@ -1201,13 +1203,17 @@ def fmt_usd(v) -> str:
 
 
 def build_telegram_message(picks: list, analyzed: int, min_score: float,
-                           changes: list = None, history_section: str = "") -> str:
+                           changes: list = None, history_section: str = "",
+                           note: str = None) -> str:
     now = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
     lines = [
         "🛡 <b>CryptoPassport — Sélectif</b>",
         f"📅 {now} | {analyzed} analysés → <b>{len(picks)}</b> qualifiés (score ≥ {min_score:g})",
         "",
     ]
+    if note:
+        lines.append(note)
+        lines.append("")
     if history_section:
         lines.append(history_section)
     if changes:
@@ -1301,6 +1307,11 @@ def main():
                    help="drawdown max vs ATH en %% (ex: 60 = prix >= 40%% de l'ATH)")
     p.add_argument("--confirm-scans", type=int, default=sc.get("confirm_scans", 2),
                    help="scans consecutifs requis avant d'etre pickable")
+    p.add_argument("--no-require-demand", dest="require_demand", action="store_false",
+                   default=sc.get("require_demand", True),
+                   help="desactive le filtre de demande (pression achats/momentum)")
+    p.add_argument("--sol-skip", type=float, default=sc.get("sol_drop_skip_pct", -3.0),
+                   help="variation 24h du SOL sous laquelle on ne pick plus (%%)")
     p.add_argument("--export", default=os.path.join(
         os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
     p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
@@ -1372,24 +1383,54 @@ def main():
     history = load_history()
     open_mints = {r["mint"] for r in history.get("recs", []) if not r.get("closed")}
 
-    # pool elargi de candidats -> enrichissement DexScreener -> picks finaux
-    candidates = selective_picks(tokens, args.min_score, 40,
-                                 exclude_mints=open_mints, max_dd=args.max_dd)
-    if open_mints:
-        print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
+    sol_price, sol_chg = get_sol_market()
 
-    if candidates:
-        dex_data = fetch_dexscreener([t.get("mint") for t in candidates])
-        print(f"[+] Enrichissement DexScreener : {len(dex_data)}/{len(candidates)} paires")
-        for t in candidates:
-            pair = dex_data.get(t.get("mint"))
-            if pair:
-                dex_enrich(t, pair)
-            dp, reasons = dex_penalty(t)
-            t["dex_penalty"] = round(dp, 1)
-            t["dex_reasons"] = reasons
-            if dp:
-                t["score"] = round(max(0.0, min(t["score"] - dp, 100.0)), 2)
+    # garde-fou regime marche : SOL en forte baisse = tout bleed, on ne prend rien
+    regime_note = None
+    candidates = []
+    if args.sol_skip is not None and sol_chg is not None and sol_chg < args.sol_skip:
+        regime_note = (f"🛑 Régime baissier : SOL {sol_chg:+.1f}%/24h "
+                       f"(seuil {args.sol_skip}%) — pas de nouveaux picks")
+        print(f"[!] {regime_note}")
+    else:
+        # pool elargi de candidats -> enrichissement DexScreener -> picks finaux
+        candidates = selective_picks(tokens, args.min_score, 40,
+                                     exclude_mints=open_mints, max_dd=args.max_dd)
+        if open_mints:
+            print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
+
+        if candidates:
+            dex_data = fetch_dexscreener([t.get("mint") for t in candidates])
+            print(f"[+] Enrichissement DexScreener : {len(dex_data)}/{len(candidates)} paires")
+            for t in candidates:
+                pair = dex_data.get(t.get("mint"))
+                if pair:
+                    dex_enrich(t, pair)
+                dp, reasons = dex_penalty(t)
+                t["dex_penalty"] = round(dp, 1)
+                t["dex_reasons"] = reasons
+                if dp:
+                    t["score"] = round(max(0.0, min(t["score"] - dp, 100.0)), 2)
+
+        # filtre de demande : uniquement des tokens avec de l'acheteur actuel
+        if args.require_demand and candidates:
+            kept = []
+            for t in candidates:
+                d = t.get("dex")
+                if not d:
+                    kept.append(t)  # pas de donnees -> neutre
+                    continue
+                b, s = d.get("buys_h24") or 0, d.get("sells_h24") or 0
+                bp = b / (b + s) if (b + s) else 0.5
+                ch1 = d.get("ch_h1") or 0
+                ch6 = d.get("ch_h6") or 0
+                if bp >= 0.45 and (ch1 > 0 or ch6 > 0):
+                    kept.append(t)
+            dropped = len(candidates) - len(kept)
+            if dropped:
+                print(f"[-] {dropped} candidat(s) sans demande (pression achats "
+                      f">= 45% et momentum h1/h6 requis)")
+            candidates = kept
 
     candidates = sorted(candidates, key=lambda t: t["score"], reverse=True)
 
@@ -1445,7 +1486,6 @@ def main():
     print(f"\n[+] Export : {args.export}")
 
     # Suivi des recommandations (tous les picks, pas seulement le #1)
-    sol_price = get_sol_price()
     new_recs = record_recommendation(history, picks, sol_price=sol_price)
     if new_recs:
         print(f"[+] {len(new_recs)} nouvelle(s) recommandation(s) enregistree(s) : "
@@ -1481,7 +1521,7 @@ def main():
 
     if args.send:
         msg = build_telegram_message(picks, len(tokens), args.min_score,
-                                     changes, history_section)
+                                     changes, history_section, note=regime_note)
         keyboard = None
         if pick:
             keyboard = build_pick_keyboard(pick.get("mint"))
