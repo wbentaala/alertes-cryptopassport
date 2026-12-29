@@ -4,6 +4,7 @@ import math
 import os
 import sys
 import time
+import statistics
 import argparse
 from datetime import datetime, timezone
 
@@ -323,7 +324,7 @@ def load_state() -> dict:
     return {}
 
 
-def save_state(top: list):
+def save_state(top: list, extra: dict = None):
     state = {
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "tokens": {
@@ -336,6 +337,8 @@ def save_state(top: list):
             for i, t in enumerate(top)
         },
     }
+    if extra:
+        state.update(extra)
     with open(STATE_PATH, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
 
@@ -573,8 +576,9 @@ def record_recommendation(history: dict, picks, sol_price=None):
     new_syms = []
     for pick in picks:
         mint = pick.get("mint")
-        if not mint or any(rec["mint"] == mint for rec in history["recs"]):
-            continue  # deja suivi
+        if not mint or any(rec["mint"] == mint and not rec.get("closed")
+                           for rec in history["recs"]):
+            continue  # deja suivi avec position ouverte (fermee = re-entrance OK)
         price = pick.get("price_now") or pick.get("price_usd")
         if not price:
             continue
@@ -841,7 +845,64 @@ def audit_history(history: dict, price_map: dict = None) -> list:
     return audits
 
 
-def format_audit_report(audits: list) -> str:
+def format_perf_report(history: dict) -> str:
+    """Performance reelle du bot : P&L du plan simule sur tout l'historique."""
+    recs = history.get("recs", [])
+    rows = []
+    for r in recs:
+        pnl = paper_pnl(r, r.get("last_price"))
+        if pnl is not None:
+            rows.append((r, pnl))
+    if not rows:
+        return ""
+    vals = [p for _, p in rows]
+    n = len(vals)
+    cum = sum(vals)
+    wins = sum(1 for v in vals if v > 0)
+
+    lines = ["📊 <b>PERFORMANCE DU BOT</b> — plan suivi à la lettre", ""]
+    lines.append(f"   {n} trades | 100$ chacun = {n * 100}$ engagés")
+    lines.append(f"   💰 Résultat cumulé: <b>{cum:+.0f}$</b> "
+                 f"| moyen: {cum / n:+.1f}% | médiane: {statistics.median(vals):+.1f}%")
+    lines.append(f"   Gagnants: {wins}/{n} ({100 * wins / n:.0f}%)")
+
+    groups = {}
+    for r, pnl in rows:
+        groups.setdefault(r.get("closed") or "ouvert", []).append(pnl)
+    parts = []
+    for key in ("SL", "TP3", "TIMEOUT", "ouvert"):
+        if key in groups:
+            g = groups[key]
+            parts.append(f"{key}: {len(g)} ({statistics.median(g):+.1f}%)")
+    lines.append("   Par issue: " + " | ".join(parts))
+
+    best = max(rows, key=lambda x: x[1])
+    worst = min(rows, key=lambda x: x[1])
+    lines.append(f"   ⭐ Meilleur: {best[0].get('symbol')} {best[1]:+.1f}% "
+                 f"| 🩸 Pire: {worst[0].get('symbol')} {worst[1]:+.1f}%")
+
+    buckets = {}
+    for r, pnl in rows:
+        sc = r.get("score") or 0
+        for lo, hi in SCORE_BUCKETS:
+            if lo <= sc < hi:
+                buckets.setdefault(f"{lo}-{hi if hi < 101 else 100}", []).append(pnl)
+    if buckets:
+        lines.append("   Par score: " + " | ".join(
+            f"{k}: {statistics.median(v):+.1f}% ({len(v)})"
+            for k, v in buckets.items()))
+
+    alphas = []
+    for r, pnl in rows:
+        if r.get("sol_at_entry") and r.get("sol_at_close"):
+            alphas.append(pnl - (r["sol_at_close"] / r["sol_at_entry"] - 1) * 100)
+    if alphas:
+        lines.append(f"   Alpha vs SOL (clotures): {sum(alphas) / len(alphas):+.1f}%")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def format_audit_report(audits: list, history: dict = None) -> str:
     lines = ["🔍 <b>AUDIT DE L'HISTORIQUE</b> — verification reco par reco", ""]
     for a in audits:
         rec = a["rec"]
@@ -906,6 +967,11 @@ def format_audit_report(audits: list) -> str:
         lines.append("")
     n_issues = sum(1 for a in audits if a["issues"])
     lines.append(f"Resume: {len(audits)} recos auditees, {n_issues} avec incoherence.")
+    lines.append("")
+    if history:
+        perf = format_perf_report(history)
+        if perf:
+            lines.append(perf)
     return "\n".join(lines)
 
 
@@ -1233,6 +1299,8 @@ def main():
                    help="score minimum pour etre qualifie")
     p.add_argument("--max-dd", type=float, default=sc.get("max_ath_drawdown_pct", 60),
                    help="drawdown max vs ATH en %% (ex: 60 = prix >= 40%% de l'ATH)")
+    p.add_argument("--confirm-scans", type=int, default=sc.get("confirm_scans", 2),
+                   help="scans consecutifs requis avant d'etre pickable")
     p.add_argument("--export", default=os.path.join(
         os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
     p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
@@ -1271,7 +1339,7 @@ def main():
                               "Les picks apparaissent apres les premiers scans.", config)
             return
         audits = audit_history(history)
-        report = format_audit_report(audits)
+        report = format_audit_report(audits, history)
         print(report)
         if args.send:
             send_telegram(report, config)
@@ -1323,7 +1391,40 @@ def main():
             if dp:
                 t["score"] = round(max(0.0, min(t["score"] - dp, 100.0)), 2)
 
-    picks = sorted(candidates, key=lambda t: t["score"], reverse=True)[:args.top]
+    candidates = sorted(candidates, key=lambda t: t["score"], reverse=True)
+
+    # confirmation multi-scans : un token doit rester qualifie N scans
+    # consecutifs avant d'etre pickable (filtre les spikes ponctuels de score)
+    state = load_state()
+    streaks = state.get("candidates", {})
+    now = datetime.now(timezone.utc)
+    for mint in list(streaks):  # purge des candidats disparus depuis 48h
+        try:
+            last = datetime.fromisoformat(streaks[mint].get("last_seen")
+                                          or now.isoformat())
+        except ValueError:
+            last = now
+        if (now - last).total_seconds() > 48 * 3600:
+            del streaks[mint]
+    cur_mints = {t.get("mint") for t in candidates}
+    for mint in cur_mints:
+        e = streaks.get(mint) or {"count": 0}
+        e["count"] = e.get("count", 0) + 1
+        e["last_seen"] = now.isoformat()
+        streaks[mint] = e
+    for mint in list(streaks):  # serie interrompue pour les absents
+        if mint not in cur_mints:
+            streaks[mint]["count"] = 0
+
+    waiting = [t for t in candidates
+               if streaks.get(t.get("mint"), {}).get("count", 0) < args.confirm_scans]
+    if waiting:
+        print(f"[i] {len(waiting)} candidat(s) en confirmation "
+              f"({args.confirm_scans} scans consecutifs requis)")
+
+    picks = [t for t in candidates
+             if streaks.get(t.get("mint"), {}).get("count", 0) >= args.confirm_scans]
+    picks = picks[:args.top]
     pick = picks[0] if picks else None
 
     changes = compare_with_state(ranked)
@@ -1375,7 +1476,7 @@ def main():
     audit_report = None
     if args.history:
         audits = audit_history(history, price_map)
-        audit_report = format_audit_report(audits)
+        audit_report = format_audit_report(audits, history)
         print("\n" + audit_report)
 
     if args.send:
@@ -1388,7 +1489,7 @@ def main():
         if audit_report:
             send_telegram(audit_report, config)
 
-    save_state(ranked)
+    save_state(ranked, extra={"candidates": streaks})
     print(f"[+] Etat sauvegarde : {STATE_PATH}")
 
 
