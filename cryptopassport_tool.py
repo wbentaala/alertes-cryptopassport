@@ -6,7 +6,7 @@ import sys
 import time
 import statistics
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 
@@ -569,6 +569,35 @@ def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
     return False
 
 
+def entry_snapshot(pick: dict) -> dict:
+    """Fige les signaux du moment du pick (pour autopsies gagnants/perdants)."""
+    d = pick.get("dex") or {}
+    price = pick.get("price_now") or pick.get("price_usd") or 0
+    liq = pick.get("real_liq_usd") or pick.get("liquidity_usd") or 0
+    ath = pick.get("ath_price")
+    b, s = d.get("buys_h24") or 0, d.get("sells_h24") or 0
+    return {
+        "score": pick.get("score"),
+        "risk_score": pick.get("risk_score"),
+        "risk_tier": pick.get("risk_tier"),
+        "price": price,
+        "ath_drawdown_pct": round((1 - price / ath) * 100, 1) if ath and price else None,
+        "liq": liq,
+        "holders": pick.get("holders"),
+        "top10_pct": pick.get("top10_pct"),
+        "volume_h24": pick.get("volume_h24"),
+        "buy_pressure": round(b / (b + s), 2) if (b + s) else None,
+        "ch_h1": d.get("ch_h1"), "ch_h6": d.get("ch_h6"), "ch_h24": d.get("ch_h24"),
+        "vol_h24": d.get("vol_h24"),
+        "turnover": round(d["vol_h24"] / liq, 3) if liq and d.get("vol_h24") else None,
+        "age_days": d.get("age_days"),
+        "pump_penalty": pick.get("pump_penalty"),
+        "dump_penalty": pick.get("dump_penalty"),
+        "ath_penalty": pick.get("ath_penalty"),
+        "dex_penalty": pick.get("dex_penalty"),
+    }
+
+
 def record_recommendation(history: dict, picks, sol_price=None):
     """Enregistre TOUS les picks non deja suivis. Retourne la liste des nouveaux symboles."""
     if not picks:
@@ -604,7 +633,9 @@ def record_recommendation(history: dict, picks, sol_price=None):
             "sol_at_entry": sol_price,
             "last_checked": datetime.now(timezone.utc).isoformat(),
             "paper": new_paper(price),
+            "entry_dex": entry_snapshot(pick),
         }
+        rec["entry_dex"]["sol_price"] = sol_price
         history["recs"].append(rec)
         paper_step(rec, price)  # la 1ere tranche s'execute a l'entree
         new_syms.append(pick.get("symbol"))
@@ -847,6 +878,56 @@ def audit_history(history: dict, price_map: dict = None) -> list:
     return audits
 
 
+def check_open_risk(history: dict, since_iso: str = None) -> list:
+    """Alertes de risque sur les positions ouvertes via les events du site.
+
+    Detecte les rug en cours et les passages en DANGER sur les tokens
+    que l'on tient encore — avant que le SL soit touche.
+    """
+    open_recs = [r for r in history.get("recs", []) if not r.get("closed")]
+    if not open_recs:
+        return []
+    now = datetime.now(timezone.utc)
+    if not since_iso:
+        since_iso = (now - timedelta(hours=26)).isoformat()
+    sym_by_mint = {r["mint"]: r.get("symbol") for r in open_recs}
+    mints = list(sym_by_mint)
+    alerts = []
+    seen = set()
+    for i in range(0, len(mints), 50):
+        chunk = mints[i:i + 50]
+        params = {
+            "select": "mint,type,created_at,payload",
+            "mint": "in.(" + ",".join(chunk) + ")",
+            "type": "in.(risk_upgrade,rug_in_progress)",
+            "created_at": f"gte.{since_iso}",
+            "order": "created_at.desc",
+            "limit": 200,
+        }
+        try:
+            r = requests.get(f"{SUPABASE_URL}/events", params=params,
+                             headers=HEADERS, timeout=30)
+            r.raise_for_status()
+        except requests.RequestException:
+            continue
+        for e in r.json():
+            mint = e.get("mint")
+            key = (mint, e.get("type"))
+            if key in seen:
+                continue
+            seen.add(key)
+            sym = sym_by_mint.get(mint, "?")
+            payload = e.get("payload") or {}
+            if e.get("type") == "rug_in_progress":
+                alerts.append(f"🚨 {sym} : RUG EN COURS ({payload.get('kind', '?')}) "
+                              f"— sortir immédiatement")
+            elif (e.get("type") == "risk_upgrade"
+                  and payload.get("to") == "danger"):
+                alerts.append(f"🚨 {sym} : risque passe en DANGER "
+                              f"(score {payload.get('score')}) — réduire/sortir")
+    return alerts
+
+
 def format_perf_report(history: dict) -> str:
     """Performance reelle du bot : P&L du plan simule sur tout l'historique."""
     recs = history.get("recs", [])
@@ -1020,36 +1101,52 @@ def tp_levels(t: dict) -> list:
 
 
 def selective_picks(tokens: list, min_score: float, n: int,
-                    exclude_mints=None, max_dd: float = None) -> list:
+                    exclude_mints=None, max_dd: float = None,
+                    funnel: dict = None):
     """Tokens 'sur' : critères de sécurité + score minimum, les mieux notés.
 
     exclude_mints : tokens deja recommandes (position ouverte) — on ne
     represeinte pas deux fois le meme token tant que la reco est active.
     max_dd : drawdown max vs ATH en % (ex: 60 = prix >= 40% de l'ATH).
+    funnel : dict rempli avec les compteurs de chaque filtre.
     """
     exclude_mints = exclude_mints or set()
+    f = funnel if funnel is not None else {}
+    f["pool"] = len(tokens)
+    killed = {"status": 0, "tier": 0, "liq": 0, "volume": 0, "score": 0,
+              "deja_reco": 0, "scam": 0, "dd": 0}
     eligible = []
     for t in tokens:
         if t.get("status") != "live":
+            killed["status"] += 1
             continue
         if t.get("risk_tier") not in ("clean", "caution"):
+            killed["tier"] += 1
             continue
         if (t.get("real_liq_usd") or t.get("liquidity_usd") or 0) < 5000:
+            killed["liq"] += 1
             continue
         if not (t.get("volume_h24") or 0) > 0:
+            killed["volume"] += 1
             continue
         if t["score"] < min_score:
+            killed["score"] += 1
             continue
         if t.get("mint") in exclude_mints:
+            killed["deja_reco"] += 1
             continue
         if (t.get("deployer_warning") or "").startswith("createur marque SCAM"):
+            killed["scam"] += 1
             continue
         if max_dd is not None:
             price = t.get("price_now") or t.get("price_usd") or 0
             ath = t.get("ath_price")
             if ath and price and (1 - price / ath) * 100 > max_dd:
+                killed["dd"] += 1
                 continue
         eligible.append(t)
+    f["eligibles"] = len(eligible)
+    f["killed"] = killed
     return sorted(eligible, key=lambda t: t["score"], reverse=True)[:n]
 
 
@@ -1204,13 +1301,18 @@ def fmt_usd(v) -> str:
 
 def build_telegram_message(picks: list, analyzed: int, min_score: float,
                            changes: list = None, history_section: str = "",
-                           note: str = None) -> str:
+                           note: str = None, risk_alerts: list = None) -> str:
     now = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
     lines = [
         "🛡 <b>CryptoPassport — Sélectif</b>",
         f"📅 {now} | {analyzed} analysés → <b>{len(picks)}</b> qualifiés (score ≥ {min_score:g})",
         "",
     ]
+    if risk_alerts:
+        lines.append("🚨 <b>ALERTES RISQUE — positions ouvertes</b>")
+        for a in risk_alerts:
+            lines.append(f"   {a}")
+        lines.append("")
     if note:
         lines.append(note)
         lines.append("")
@@ -1394,8 +1496,10 @@ def main():
         print(f"[!] {regime_note}")
     else:
         # pool elargi de candidats -> enrichissement DexScreener -> picks finaux
+        funnel = {}
         candidates = selective_picks(tokens, args.min_score, 40,
-                                     exclude_mints=open_mints, max_dd=args.max_dd)
+                                     exclude_mints=open_mints, max_dd=args.max_dd,
+                                     funnel=funnel)
         if open_mints:
             print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
 
@@ -1426,10 +1530,11 @@ def main():
                 ch6 = d.get("ch_h6") or 0
                 if bp >= 0.45 and (ch1 > 0 or ch6 > 0):
                     kept.append(t)
-            dropped = len(candidates) - len(kept)
-            if dropped:
-                print(f"[-] {dropped} candidat(s) sans demande (pression achats "
-                      f">= 45% et momentum h1/h6 requis)")
+            funnel["after_demand"] = len(kept)
+            funnel["killed_demand"] = len(candidates) - len(kept)
+            if funnel["killed_demand"]:
+                print(f"[-] {funnel['killed_demand']} candidat(s) sans demande "
+                      f"(pression achats >= 45% et momentum h1/h6 requis)")
             candidates = kept
 
     candidates = sorted(candidates, key=lambda t: t["score"], reverse=True)
@@ -1465,7 +1570,19 @@ def main():
 
     picks = [t for t in candidates
              if streaks.get(t.get("mint"), {}).get("count", 0) >= args.confirm_scans]
+    funnel["after_confirmation"] = len(picks)
     picks = picks[:args.top]
+
+    # entonnoir du pipeline : ou meurent les candidats
+    if funnel:
+        k = funnel.get("killed", {})
+        killers = ", ".join(f"{key} {cnt}" for key, cnt in
+                            sorted(k.items(), key=lambda x: -x[1]) if cnt)
+        print(f"[-] Entonnoir : {funnel.get('pool', 0)} pool → "
+              f"{funnel.get('eligibles', 0)} éligibles → "
+              f"{funnel.get('after_demand', funnel.get('eligibles', 0))} demande → "
+              f"{funnel.get('after_confirmation', 0)} confirmés → {len(picks)} picks "
+              f"| exclus : {killers or 'aucun'}")
     pick = picks[0] if picks else None
 
     changes = compare_with_state(ranked)
@@ -1512,6 +1629,13 @@ def main():
         if stats["provisional"]:
             print("   ⚠ Echantillon faible — statistiques provisoires")
 
+    # Alertes de risque sur les positions ouvertes (events du site)
+    risk_alerts = check_open_risk(history, since_iso=state.get("updated_at"))
+    if risk_alerts:
+        print("\n🚨 ALERTES RISQUE (positions ouvertes) :")
+        for a in risk_alerts:
+            print(f"   {a}")
+
     # Audit optionnel de l'historique (flag --history)
     audit_report = None
     if args.history:
@@ -1521,7 +1645,8 @@ def main():
 
     if args.send:
         msg = build_telegram_message(picks, len(tokens), args.min_score,
-                                     changes, history_section, note=regime_note)
+                                     changes, history_section, note=regime_note,
+                                     risk_alerts=risk_alerts)
         keyboard = None
         if pick:
             keyboard = build_pick_keyboard(pick.get("mint"))
