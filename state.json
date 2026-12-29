@@ -1,94 +1,94 @@
 {
-  "updated_at": "2026-12-29T07:01:05.258338+00:00",
+  "updated_at": "2026-12-29T09:01:01.540964+00:00",
   "tokens": {
     "6MQpbiTC2YcogidTmKqMLK82qvE9z5QEm7EP3AEDpump": {
       "symbol": "MASK",
-      "score": 91.1,
-      "price": 0.00111,
+      "score": 91.09,
+      "price": 0.001088,
       "rank": 1
-    },
-    "8LfGm2V7n27JRxdNuJsWoWJxHCwtDGZUxU3SU1wpump": {
-      "symbol": "2027",
-      "score": 81.89,
-      "price": 0.001494,
-      "rank": 2
-    },
-    "7HgfXftRBBqsYtAEYcqjGLQrNJLL6Tww9ek4rE3Apump": {
-      "symbol": "RKC",
-      "score": 84.79,
-      "price": 0.001349,
-      "rank": 3
     },
     "ayyLokVYDCxpT84TViruiBFFkPP9AEDqDaMXZzcpump": {
       "symbol": "USDP",
       "score": 84.41,
       "price": 0.008144,
+      "rank": 2
+    },
+    "7HgfXftRBBqsYtAEYcqjGLQrNJLL6Tww9ek4rE3Apump": {
+      "symbol": "RKC",
+      "score": 84.28,
+      "price": 0.001316,
+      "rank": 3
+    },
+    "8LfGm2V7n27JRxdNuJsWoWJxHCwtDGZUxU3SU1wpump": {
+      "symbol": "2027",
+      "score": 81.05,
+      "price": 0.001439,
       "rank": 4
     },
     "AyrQpt5xsVYiN4BqgZdd2tZJAWswT9yLUZmP1jKqpump": {
       "symbol": "jobcoin",
-      "score": 82.75,
-      "price": 0.008073,
+      "score": 82.34,
+      "price": 0.007895,
       "rank": 5
+    },
+    "2uVrGFAKNZZrytXra3X5dN22CM15tBFpCucZnr2f1krv": {
+      "symbol": "ZSHIB",
+      "score": 78.95,
+      "price": 0.0002032,
+      "rank": 6
     },
     "H4Yco8GenmbchjBhNRinG96cXBgNJhFRPFyJYPwKpump": {
       "symbol": "VETO",
       "score": 78.32,
       "price": 0.0002517,
-      "rank": 6
+      "rank": 7
     },
     "E5c1JvHbwEf3ud2m4PXPMugcMDevLrnskq7sj1FTpump": {
       "symbol": "TTP",
       "score": 77.46,
       "price": 0.00226,
-      "rank": 7
+      "rank": 8
+    },
+    "EPtvcFkQw2pU3U8xG9yvQ88NJQwEwAj2zN5YB8e2KRby": {
+      "symbol": "ROOTBIT",
+      "score": 77.32,
+      "price": 0.0001142,
+      "rank": 9
     },
     "DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump": {
       "symbol": "CBUCKS",
-      "score": 77.04,
-      "price": 0.003082,
-      "rank": 8
+      "score": 77.14,
+      "price": 0.003107,
+      "rank": 10
     },
     "5b5prUum7FHfEhbsAkv2Y5SLxNu8xsg9p6PNhJ2kpump": {
       "symbol": "Pilly",
-      "score": 71.98,
-      "price": 0.0006632,
-      "rank": 9
+      "score": 76.41,
+      "price": 0.0006187,
+      "rank": 11
     },
     "Wb9zosTQgemQ1zK9eEcmifmRvoyJBxBF4jJh3etpump": {
       "symbol": "UODF",
       "score": 76.09,
       "price": 0.06901,
-      "rank": 10
+      "rank": 12
     },
     "BBRgG2GifeKNB1hSmzD2BwHMPK8wnDtcuE4NzxgHpump": {
       "symbol": "BORLY",
       "score": 76.01,
       "price": 0.002578,
-      "rank": 11
+      "rank": 13
     },
     "7Urur4hREcyt8AFfgBoXeicbSNSidHG4ax2W3Bkpump": {
       "symbol": "USOE",
       "score": 75.94,
       "price": 0.02859,
-      "rank": 12
+      "rank": 14
     },
     "thSn8V4W6dnCtrpyTka4dtyaHs5Q3q8HUuKaUUzpump": {
       "symbol": "UODF",
       "score": 75.92,
       "price": 0.04232,
-      "rank": 13
-    },
-    "2uVrGFAKNZZrytXra3X5dN22CM15tBFpCucZnr2f1krv": {
-      "symbol": "ZSHIB",
-      "score": 75.37,
-      "price": 0.0002088,
-      "rank": 14
-    },
-    "CXiFtcydRwRXhDp6YgUkzvjUvASFdbxHNRQfMCBfpump": {
-      "symbol": "Ignore",
-      "score": 75.27,
-      "price": 0.0001113,
       "rank": 15
     },
     "6cTZBaCKi7aMmpoZXkceZb54eAGz5TbXSsKT1jrpump": {
@@ -97,22 +97,22 @@
       "price": 0.02929,
       "rank": 16
     },
+    "CXiFtcydRwRXhDp6YgUkzvjUvASFdbxHNRQfMCBfpump": {
+      "symbol": "Ignore",
+      "score": 75.08,
+      "price": 8.441e-05,
+      "rank": 17
+    },
     "Cv4q9qcHapnz3XFm1KrHkXWmbYNKvbwKQsPaJPMt6FNF": {
       "symbol": "FUNDADOR",
       "score": 73.95,
       "price": 2.607e-06,
-      "rank": 17
+      "rank": 18
     },
     "FWT2aL9ehy2RrwJJurTdFV7GyrWwz6WaYg7fbgaSpump": {
       "symbol": "EZ",
       "score": 72.78,
       "price": 0.000184,
-      "rank": 18
-    },
-    "AJJjNsEfEKRtTfoGBVzwZh7j2PBYwtNpRWFFDjCwpump": {
-      "symbol": "COIN",
-      "score": 72.22,
-      "price": 4.425e-05,
       "rank": 19
     },
     "8Z7NFZ1Si11hLvDRMkJS9HLkPGusAwV4PiEmyhwmpump": {
@@ -121,350 +121,332 @@
       "price": 1.9097230213502067e-05,
       "rank": 20
     },
+    "AJJjNsEfEKRtTfoGBVzwZh7j2PBYwtNpRWFFDjCwpump": {
+      "symbol": "COIN",
+      "score": 72.22,
+      "price": 4.425e-05,
+      "rank": 21
+    },
     "6jQc5gPrhEQwQFztyvhNMTdJABNmdzYVWu95cKaVpump": {
       "symbol": "CLANK",
-      "score": 70.47,
-      "price": 9.363e-05,
-      "rank": 21
+      "score": 71.03,
+      "price": 0.0001356,
+      "rank": 22
     },
     "2i1xvk2SmReQZ6Ute1PXmKTUSjArM2sLinWqDwhhpump": {
       "symbol": "MADNESS",
-      "score": 70.27,
-      "price": 4.97e-05,
-      "rank": 22
+      "score": 70.2,
+      "price": 4.425e-05,
+      "rank": 23
     },
     "J2KDaGrr2kHzQzUwabvXy9MfxjjrtUiQgEVD6adGpump": {
       "symbol": "Bull",
       "score": 69.7,
       "price": 4.256e-05,
-      "rank": 23
+      "rank": 24
     },
     "B9ard9dyipfpzf2EWxVnREEaQBbZoiytFKZ6cwt2pump": {
       "symbol": "VS",
       "score": 68.7,
       "price": 4.145e-05,
-      "rank": 24
+      "rank": 25
     },
     "GLTriRXa9or4bMDs5yyBz52wstM7KUzXRcBsEHoupump": {
       "symbol": "Smoke",
       "score": 68.42,
       "price": 3.862e-05,
-      "rank": 25
+      "rank": 26
+    },
+    "SNKYX2Lf3g146FMDXri48Cqi9cWi3SStbno74Ndpump": {
+      "symbol": "BLOOD",
+      "score": 67.92,
+      "price": 0.0001006,
+      "rank": 27
     },
     "4C1jo59g5AUQuVig4tukwyHWL5kyszbYsD7h9CYEpump": {
       "symbol": "PUPPYBOWL",
-      "score": 68.02,
-      "price": 4.523e-05,
-      "rank": 26
-    },
-    "EPtvcFkQw2pU3U8xG9yvQ88NJQwEwAj2zN5YB8e2KRby": {
-      "symbol": "ROOTBIT",
-      "score": 67.3,
-      "price": 0.0001122,
-      "rank": 27
-    },
-    "5T9YnDW64hib7tHBagDSZzW1EALswEX2qpG2d9GHpump": {
-      "symbol": "PARTY",
-      "score": 67.13,
-      "price": 0.0001729,
+      "score": 67.85,
+      "price": 3.977e-05,
       "rank": 28
-    },
-    "H9yaab4xL3FEm2ftiG3vBt7LLE8KpRtUU9ZX5LxauFKZ": {
-      "symbol": "DOUGH",
-      "score": 67.05,
-      "price": 0.000146,
-      "rank": 29
     },
     "Do3GQyMQib7DFyPN7AhyGRGqt8Z79hRcypQ7DwYipump": {
       "symbol": "CHUD",
       "score": 66.92,
       "price": 3.272e-05,
-      "rank": 30
+      "rank": 29
     },
     "BLrKuqTC9YhPvLpUsZCRipXw3v3igFWeuYTJ6e5Tpump": {
       "symbol": "RaRa",
       "score": 66.37,
       "price": 2.313e-05,
-      "rank": 31
+      "rank": 30
     },
     "FmfDTbuvkWg5SR1L1fxYMSV68d9XZVhdeHPWUsikpump": {
       "symbol": "BOOTYBANG",
       "score": 66.21,
       "price": 2.541e-06,
-      "rank": 32
+      "rank": 31
     },
     "ESi9gkeDoFP9YrCc7FLW6oXDKvHypiPmLLHdzsGopump": {
       "symbol": "P",
       "score": 66.0,
       "price": 1.542e-05,
-      "rank": 33
-    },
-    "SNKYX2Lf3g146FMDXri48Cqi9cWi3SStbno74Ndpump": {
-      "symbol": "BLOOD",
-      "score": 64.33,
-      "price": 7.087e-05,
-      "rank": 34
+      "rank": 32
     },
     "Buf5o8gsbgoWNhiV8zkFPrAMPg5neEATL5p5h4ykpump": {
       "symbol": "15518",
       "score": 64.24,
       "price": 4.862e-05,
-      "rank": 35
+      "rank": 33
     },
-    "rRwu79U8NzM8HS4EZAWPZQwp8qYjBnGRxQaZnXMpump": {
-      "symbol": "Hammy",
-      "score": 64.16,
-      "price": 2.896e-05,
-      "rank": 36
+    "5SDYdKvwLPk3ghcVqjr94S9otATHTYa9KcdmexonXLdg": {
+      "symbol": "COVID-19",
+      "score": 64.1,
+      "price": 2.108e-05,
+      "rank": 34
     },
     "847WX2V6HVA5tzoEYXUvvaHYi2ieBxhYVqpEkYHipump": {
       "symbol": "CYBERFINE",
       "score": 63.66,
       "price": 4.013e-05,
-      "rank": 37
+      "rank": 35
     },
-    "5SDYdKvwLPk3ghcVqjr94S9otATHTYa9KcdmexonXLdg": {
-      "symbol": "COVID-19",
-      "score": 61.5,
-      "price": 2.3e-05,
-      "rank": 38
+    "rRwu79U8NzM8HS4EZAWPZQwp8qYjBnGRxQaZnXMpump": {
+      "symbol": "Hammy",
+      "score": 63.17,
+      "price": 2.665e-05,
+      "rank": 36
     },
     "9GC5eq7DFZsTaxni3443UTrNUdnH5X9VuudZwaFrpump": {
       "symbol": "didi",
-      "score": 61.13,
-      "price": 6.234e-05,
-      "rank": 39
+      "score": 62.58,
+      "price": 6.698e-05,
+      "rank": 37
+    },
+    "H9yaab4xL3FEm2ftiG3vBt7LLE8KpRtUU9ZX5LxauFKZ": {
+      "symbol": "DOUGH",
+      "score": 61.76,
+      "price": 0.0001492,
+      "rank": 38
     },
     "5JLBZPRHA5j2Np6dkDpUXJWzNK4hMFJpu5uMbhTSpump": {
       "symbol": "DOLORES",
       "score": 61.0,
       "price": 2.928e-05,
-      "rank": 40
+      "rank": 39
     },
     "AjZ8JFAvMAdrRFG4yfuozGBnpEM4DKPg1JV5nuNqpump": {
       "symbol": "AI",
       "score": 60.46,
       "price": 3.084e-06,
-      "rank": 41
-    },
-    "AzcCv3gSfkBag43jLMsfXEv3UiHy9BDFnVDPMFVGpump": {
-      "symbol": "HOS",
-      "score": 59.83,
-      "price": 6.698e-05,
-      "rank": 42
+      "rank": 40
     },
     "6BucbgqbTDpUfWiN8Zrc5Lsf7ru6uUEzEPLPhb5ppump": {
       "symbol": "nihaomax",
       "score": 59.2,
       "price": 2.299e-06,
-      "rank": 43
-    },
-    "GMkt4PbGVtLvnJZjZvFxwh3xW7aZ2H4u9TCreTnMpump": {
-      "symbol": "EGGS",
-      "score": 58.96,
-      "price": 3.193e-05,
-      "rank": 44
+      "rank": 41
     },
     "8bTJDVTG1xPuP4GsaXVKCRrbG4mRehhn5AyFy9yapump": {
       "symbol": "BERNIE",
-      "score": 58.69,
-      "price": 5.36e-06,
-      "rank": 45
+      "score": 58.7,
+      "price": 5.307e-06,
+      "rank": 42
     },
     "4E481AXn2wKxf61jwkXAQaLMhxFU5vWk3KZFyhPZpump": {
       "symbol": "AVX",
       "score": 58.43,
       "price": 5.395e-06,
-      "rank": 46
+      "rank": 43
     },
     "4SEUq2brxL61CVoYkXU7XhMhJ7VFstgTT2Z29gLepump": {
       "symbol": "GTAVI",
       "score": 58.4,
       "price": 0.0001245,
-      "rank": 47
+      "rank": 44
     },
     "JCNpsBt9TYKBDccqhfUuxHh8xDyYZZzTG919Wbt9pump": {
       "symbol": "IRR",
       "score": 57.99,
       "price": 0.0001334,
-      "rank": 48
+      "rank": 45
     },
     "DUvFjnaE3r46WLbz9rz6MNk2bq9xPFPUfMd8bDgmpump": {
       "symbol": "URANUS",
       "score": 57.71,
       "price": 7.794e-06,
-      "rank": 49
+      "rank": 46
     },
     "GXS1XuYuZJX7NuQvXPJPbpe4YfTsm3UyK4AmqsMcpump": {
       "symbol": "PAI",
       "score": 56.92,
       "price": 4.897e-06,
-      "rank": 50
+      "rank": 47
     },
     "DRnnb9KzHczNfcgS1iJEB2cFDvQshybZBjdAN6nBfuzG": {
       "symbol": "RFC",
       "score": 56.81,
       "price": 2.077e-05,
-      "rank": 51
+      "rank": 48
     },
     "795BtpFAaF6X9SFGog66UJTDjUWhYUKorTqH8fGPpump": {
       "symbol": "PENNY",
       "score": 56.15,
       "price": 2.891e-06,
-      "rank": 52
+      "rank": 49
     },
     "2LYwj8onwJvfndcNRRy44YNvQ8gqvw4DUD6GJ7LXpump": {
       "symbol": "AUC",
       "score": 56.11,
       "price": 1.927e-05,
-      "rank": 53
+      "rank": 50
     },
     "HxFSWTJE3SeUCgsKJUcuGQYAiH4S4BFEnSoktfKLpump": {
       "symbol": "ODAI",
       "score": 55.86,
       "price": 2.912e-06,
-      "rank": 54
+      "rank": 51
     },
     "5wU7osGtkG6NP1Fxqv83mFL4uuDmjvggrkGwuZiYpump": {
       "symbol": "VI",
       "score": 55.85,
       "price": 3.046e-06,
-      "rank": 55
+      "rank": 52
     },
     "4Vn4cyu67VJouC3BqEu7AAQix8k7ryLrA6mMmkjjpump": {
       "symbol": "Z",
       "score": 55.63,
       "price": 2.601e-06,
-      "rank": 56
+      "rank": 53
     },
     "A8SopfixaQUJ3Aivs87q7SzrMi6FMrpNMGyx3x4vpump": {
       "symbol": "大当り",
       "score": 55.12,
       "price": 5.722e-06,
-      "rank": 57
+      "rank": 54
     },
     "7ynko9bycSr8czpCHteQQfS6yu7MWVjbQJbrBE8Rpump": {
       "symbol": "ANAL",
       "score": 53.28,
       "price": 1.451e-05,
-      "rank": 58
+      "rank": 55
     },
     "4mswMCYRz4ifCPh53b48ecXJvwurCJRqMwKSHuP4pump": {
       "symbol": "Bigfoot",
       "score": 53.1,
       "price": 3.045e-06,
-      "rank": 59
+      "rank": 56
     },
     "Bdy7nSF5JTemBdb5kyK9Ns6uLpzVbWsTGFaDYSCMHtVR": {
       "symbol": "RIPWILLIS",
       "score": 52.17,
       "price": 2.434e-05,
-      "rank": 60
+      "rank": 57
     },
     "E2HPtLCsgb5fK3fxWBAJ4djqAejepWK6ZTqFazf5kgR6": {
       "symbol": "Looby",
-      "score": 51.77,
-      "price": 1.689e-05,
-      "rank": 61
+      "score": 51.76,
+      "price": 1.694e-05,
+      "rank": 58
     },
     "63EM76z3TqZt92DhzhmmaAgcjSkX7Eg1X65jWiocpump": {
       "symbol": "FatCat",
       "score": 51.65,
       "price": 0.000234,
-      "rank": 62
+      "rank": 59
     },
     "HMdJzGtSqENEDYRouQ7S9Hdg6JT7wj5G7LovbHCypump": {
       "symbol": "YUKON",
       "score": 51.49,
       "price": 2.715e-06,
-      "rank": 63
+      "rank": 60
     },
     "2UxjHoidyefQxJrCS8qT23JsbqKFcpPCa8ywBYZupump": {
       "symbol": "$LIBCOIN",
       "score": 51.13,
       "price": 5.878e-06,
-      "rank": 64
+      "rank": 61
     },
     "6XvDynQVYmQD58TxnhZnjQm5oJGzhLxq6MAMDsGUzYhs": {
       "symbol": "Sheep",
       "score": 50.84,
       "price": 7.629e-06,
-      "rank": 65
+      "rank": 62
     },
     "Aw8LQXFq7kvQa5ePEk8QBsCEAmVUoJS9CyWbAUrHpump": {
       "symbol": "IMG",
       "score": 49.69,
       "price": 3.056e-06,
-      "rank": 66
+      "rank": 63
     },
     "2dJniDEAGCG7zWKseCkyrML3W23WLjDf1CGxpNv3pump": {
       "symbol": "TURTLE",
       "score": 49.45,
       "price": 5.238e-06,
-      "rank": 67
+      "rank": 64
     },
     "BJYmMfhWtPR6XStqtuwad2gfTrtzs8CXqYkK99j2pump": {
       "symbol": "HALF",
       "score": 47.81,
       "price": 2.107e-06,
-      "rank": 68
+      "rank": 65
     },
     "6CTPhzrmvTiwoP8XgVy8Jhy6qLM1XpsL5cnyeuSxpump": {
       "symbol": "CATMARIO",
       "score": 42.58,
       "price": 3.494e-06,
-      "rank": 69
+      "rank": 66
     },
     "bn6RCR2xHdASpU3cHPxs3Vz3ve9qj8PaXiKKz6oTUof": {
       "symbol": "𝕏/ACC",
       "score": 42.44,
       "price": 9.171e-06,
-      "rank": 70
+      "rank": 67
     },
     "gZAYsnZxxaH4efCDeR7SGLLStiPXpEDt5evzw7epump": {
       "symbol": "Griswold",
       "score": 40.64,
       "price": 1.438e-06,
-      "rank": 71
+      "rank": 68
     },
     "GZmtdxR3edwVTJuTHAss8GWbMnqgCp1L81yF7Tw8pump": {
       "symbol": "MINIBOSS",
       "score": 40.52,
       "price": 9.054e-05,
-      "rank": 72
+      "rank": 69
     },
     "BBkUQdTDdVySDKXT4TngbmbpC2ktwBeymMSdn41ppump": {
       "symbol": "NETAINYAHU",
       "score": 37.27,
       "price": 5.05e-06,
-      "rank": 73
+      "rank": 70
     },
     "BQPdBMeVAU6LyaDn1ASAAoZ4dE5xM15cvQ7YXcgipump": {
       "symbol": "YINYANG$",
       "score": 35.0,
       "price": 1.075e-06,
-      "rank": 74
+      "rank": 71
     },
     "HhxHhGG1wyocd5qHrvY9HX1NMEejCA8eZnAp43J6pump": {
       "symbol": "SA",
       "score": 33.66,
       "price": 2.384e-06,
-      "rank": 75
+      "rank": 72
     },
     "9XDuPo32gHEPNyRnuM8sdUeFh7p9VoreihoCME7Bpump": {
       "symbol": "AODF",
       "score": 33.05,
       "price": 5.534e-06,
-      "rank": 76
+      "rank": 73
     }
   },
   "candidates": {
     "8LfGm2V7n27JRxdNuJsWoWJxHCwtDGZUxU3SU1wpump": {
-      "count": 1,
-      "last_seen": "2026-12-29T07:00:59.963861+00:00"
+      "count": 2,
+      "last_seen": "2026-12-29T09:00:57.082367+00:00"
     },
     "5b5prUum7FHfEhbsAkv2Y5SLxNu8xsg9p6PNhJ2kpump": {
-      "count": 1,
+      "count": 0,
       "last_seen": "2026-12-29T07:00:59.963861+00:00"
     }
   }
