@@ -73,8 +73,8 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
-      "last_price": 0.001066,
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
+      "last_price": 0.001031,
       "paper": {
         "entry": 0.001127,
         "buys": [
@@ -213,7 +213,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.91,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.00795,
         "buys": [
@@ -230,7 +230,7 @@
         "closed": null,
         "exit_price": null
       },
-      "last_price": 0.008083
+      "last_price": 0.008174
     },
     {
       "mint": "DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump",
@@ -251,7 +251,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.91,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.003203,
         "buys": [
@@ -268,7 +268,7 @@
         "closed": null,
         "exit_price": null
       },
-      "last_price": 0.003877
+      "last_price": 0.003562
     },
     {
       "mint": "tRSp66BYKG6haCvBt6wi4y8d5z7YbMUCffEpcsxpump",
@@ -650,7 +650,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 59.06,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.0002036,
         "buys": [
@@ -671,7 +671,7 @@
         "closed": null,
         "exit_price": null
       },
-      "last_price": 0.0002573
+      "last_price": 0.0002606
     },
     {
       "mint": "7HgfXftRBBqsYtAEYcqjGLQrNJLL6Tww9ek4rE3Apump",
@@ -692,7 +692,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.94,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.001318,
         "buys": [
@@ -709,7 +709,7 @@
         "closed": null,
         "exit_price": null
       },
-      "last_price": 0.001366
+      "last_price": 0.001295
     },
     {
       "mint": "J6h9mua2Nszm3ZCUJU1EnSfUZ48yiYxKxcdnHShMxASC",
@@ -891,7 +891,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 59.21,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 3.819e-05,
         "buys": [
@@ -916,7 +916,7 @@
         "closed": null,
         "exit_price": null
       },
-      "last_price": 3.1e-05
+      "last_price": 3.028e-05
     },
     {
       "mint": "J5FdtLgXQGs8vBQN9RojwtZbj3GWyNDu1VongQ1tpump",
@@ -1505,7 +1505,7 @@
       "tp2": 0.00365627376426,
       "tp3": 0.00731254752852,
       "sl": 0.0011424,
-      "high": 0.001632,
+      "high": 0.001743,
       "low": 0.001461,
       "tp1_hit": false,
       "tp2_hit": false,
@@ -1514,7 +1514,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.74,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.001632,
         "buys": [
@@ -1558,7 +1558,7 @@
         "dex_penalty": 0.0,
         "sol_price": 60.74
       },
-      "last_price": 0.001584
+      "last_price": 0.001743
     },
     {
       "mint": "kYviW4zcJdkZ4ChbCurxr1aZPKCtSgWwLgqceqjpump",
@@ -1571,15 +1571,15 @@
       "tp3": 0.00431271244052,
       "sl": 0.0012649,
       "high": 0.00185,
-      "low": 0.001456,
+      "low": 0.001222,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
-      "closed": null,
-      "result_pct": null,
-      "result_r": null,
+      "closed": "SL",
+      "result_pct": -30.0,
+      "result_r": -1.0,
       "sol_at_entry": 60.74,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.001807,
         "buys": [
@@ -1590,15 +1590,19 @@
           {
             "frac": 0.3,
             "price": 0.0016263
+          },
+          {
+            "frac": 0.2,
+            "price": 0.0014456
           }
         ],
         "sells": [],
-        "units": 461.16952591772736,
-        "units_bought": 461.16952591772736,
-        "cash_in": 0.8,
-        "cash_out": 0.0,
-        "closed": null,
-        "exit_price": null
+        "units": 0.0,
+        "units_bought": 599.5203836930456,
+        "cash_in": 1.0,
+        "cash_out": 0.7583333333333333,
+        "closed": "SL",
+        "exit_price": 0.0012649
       },
       "entry_dex": {
         "score": 72.73,
@@ -1623,7 +1627,10 @@
         "dex_penalty": 3.0,
         "sol_price": 60.74
       },
-      "last_price": 0.00154
+      "last_price": 0.00154,
+      "exit_price": 0.0012649,
+      "closed_at": "2026-12-31T17:01:05.926796+00:00",
+      "sol_at_close": 59.29
     },
     {
       "mint": "6xsghHvAe5a6NAcCriVsyeWbDYoHn9xNsx4sGfVwpump",
@@ -1636,7 +1643,7 @@
       "tp3": 0.0015190653213,
       "sl": 0.00049686,
       "high": 0.0007458,
-      "low": 0.0006227,
+      "low": 0.0005704,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -1644,7 +1651,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 62.33,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.0007098,
         "buys": [
@@ -1688,7 +1695,7 @@
         "dex_penalty": 0.0,
         "sol_price": 62.33
       },
-      "last_price": 0.0006434
+      "last_price": 0.0006061
     },
     {
       "mint": "EsFhxXxbuvWbNUVbhmdXkCfVXV9n69ULfrHVBmiPCMmE",
@@ -1700,29 +1707,42 @@
       "tp2": 0.0004922,
       "tp3": 0.0007383,
       "sl": 0.00017227,
-      "high": 0.0002461,
-      "low": 0.0002461,
-      "tp1_hit": false,
-      "tp2_hit": false,
+      "high": 0.0005667,
+      "low": 0.0002155,
+      "tp1_hit": true,
+      "tp2_hit": true,
       "tp3_hit": false,
       "closed": null,
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 61.4,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 0.0002461,
         "buys": [
           {
             "frac": 0.5,
             "price": 0.0002461
+          },
+          {
+            "frac": 0.3,
+            "price": 0.00022149000000000002
           }
         ],
-        "sells": [],
-        "units": 2031.694433157253,
-        "units_bought": 2031.694433157253,
-        "cash_in": 0.5,
-        "cash_out": 0.0,
+        "sells": [
+          {
+            "label": "TP1",
+            "price": 0.00036915
+          },
+          {
+            "label": "TP2",
+            "price": 0.0004922
+          }
+        ],
+        "units": 2207.7746173642145,
+        "units_bought": 3386.1573885954213,
+        "cash_in": 0.8,
+        "cash_out": 0.5049999999999999,
         "closed": null,
         "exit_price": null
       },
@@ -1749,7 +1769,7 @@
         "dex_penalty": 3.0,
         "sol_price": 61.4
       },
-      "last_price": 0.0002461
+      "last_price": 0.0002155
     },
     {
       "mint": "5SDYdKvwLPk3ghcVqjr94S9otATHTYa9KcdmexonXLdg",
@@ -1762,7 +1782,7 @@
       "tp3": 0.00010999037536,
       "sl": 2.2434999999999998e-05,
       "high": 3.205e-05,
-      "low": 3.205e-05,
+      "low": 2.835e-05,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -1770,19 +1790,23 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 61.4,
-      "last_checked": "2026-12-31T15:00:51.747200+00:00",
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
       "paper": {
         "entry": 3.205e-05,
         "buys": [
           {
             "frac": 0.5,
             "price": 3.205e-05
+          },
+          {
+            "frac": 0.3,
+            "price": 2.8845e-05
           }
         ],
         "sells": [],
-        "units": 15600.624024960998,
-        "units_bought": 15600.624024960998,
-        "cash_in": 0.5,
+        "units": 26001.040041601664,
+        "units_bought": 26001.040041601664,
+        "cash_in": 0.8,
         "cash_out": 0.0,
         "closed": null,
         "exit_price": null
@@ -1810,7 +1834,7 @@
         "dex_penalty": 0.0,
         "sol_price": 61.4
       },
-      "last_price": 3.205e-05
+      "last_price": 3.067e-05
     }
   ]
 }
