@@ -1,9 +1,12 @@
 """Backtest du SL : re-simule les recommandations historiques avec
-plusieurs niveaux de stop (-30/-40/-50/-60%) pour trouver le meilleur.
+plusieurs niveaux de stop (-20/-25/-30/-40%) pour trouver le meilleur.
+-20% = SL actuel ; les autres servent de comparaison.
 
-Reutilise le moteur paper trading (meme plan d'achat/vente), seule la
-distance du stop change. Limite : les recos vieilles de plus de ~2 jours
-n'ont plus de snapshots (retention du site) et ne sont pas simulables.
+Reutilise le moteur paper trading (meme plan d'achat/vente + trailing),
+seule la distance du stop change. Limite : les recos vieilles de plus de
+~2 jours n'ont plus de snapshots (retention du site) et ne sont pas
+simulables. Resultat 2026-01 : -20% est optimal (meilleure moyenne et
+mediane) ; l'elargir aggrave -> le probleme est l'entree, pas le stop.
 """
 import statistics as st
 
@@ -11,7 +14,7 @@ from cryptopassport_tool import (fetch_snapshots_since, load_history,
                                  new_paper, paper_close_at, paper_pnl,
                                  paper_step)
 
-VARIANTS = [30, 40, 50, 60]
+VARIANTS = [20, 25, 30, 40]  # 20 = SL actuel ; plus larges pour comparer
 
 
 def simulate(rec: dict, snapshots: list, sl_pct: int):

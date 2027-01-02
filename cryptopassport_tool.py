@@ -1861,19 +1861,25 @@ def tp_levels(t: dict) -> list:
 
 def selective_picks(tokens: list, min_score: float, n: int,
                     exclude_mints=None, max_dd: float = None,
-                    funnel: dict = None):
+                    funnel: dict = None, min_age_hours: float = 24,
+                    max_pump_h24: float = 200):
     """Tokens 'sur' : critères de sécurité + score minimum, les mieux notés.
 
     exclude_mints : tokens deja recommandes (position ouverte) — on ne
     represeinte pas deux fois le meme token tant que la reco est active.
     max_dd : drawdown max vs ATH en % (ex: 60 = prix >= 40% de l'ATH).
+    min_age_hours : age minimum du token (autopsie : les perdants etaient
+                    des tokens de ~14h ; on evite les trop frais). None = off.
+    max_pump_h24 : plafond dur de momentum h24 (autopsie : les perdants
+                   etaient entres sur +466%/24h). None = off.
     funnel : dict rempli avec les compteurs de chaque filtre.
     """
     exclude_mints = exclude_mints or set()
     f = funnel if funnel is not None else {}
     f["pool"] = len(tokens)
     killed = {"status": 0, "tier": 0, "liq": 0, "volume": 0, "score": 0,
-              "deja_reco": 0, "scam": 0, "dd": 0}
+              "deja_reco": 0, "scam": 0, "dd": 0, "age": 0, "pump_cap": 0}
+    now = datetime.now(timezone.utc)
     eligible = []
     for t in tokens:
         if t.get("status") != "live":
@@ -1902,6 +1908,23 @@ def selective_picks(tokens: list, min_score: float, n: int,
             ath = t.get("ath_price")
             if ath and price and (1 - price / ath) * 100 > max_dd:
                 killed["dd"] += 1
+                continue
+        # age minimum : exclure les tokens trop frais (age inconnu = non exclue)
+        if min_age_hours:
+            created = t.get("pool_created_at")
+            if created:
+                try:
+                    age_h = (now - datetime.fromisoformat(created)).total_seconds() / 3600
+                    if age_h < min_age_hours:
+                        killed["age"] += 1
+                        continue
+                except (ValueError, TypeError):
+                    pass
+        # plafond de pump dur : exclure les momentum h24 extremes
+        if max_pump_h24 is not None:
+            ch24 = ((t.get("metrics") or {}).get("price_change") or {}).get("24h")
+            if ch24 is not None and ch24 > max_pump_h24:
+                killed["pump_cap"] += 1
                 continue
         eligible.append(t)
     f["eligibles"] = len(eligible)
@@ -2176,6 +2199,10 @@ def main():
                    help="score minimum pour etre qualifie")
     p.add_argument("--max-dd", type=float, default=sc.get("max_ath_drawdown_pct", 60),
                    help="drawdown max vs ATH en %% (ex: 60 = prix >= 40%% de l'ATH)")
+    p.add_argument("--min-age", type=float, default=sc.get("min_age_hours", 24),
+                   help="age minimum du token en heures (autopsie) ; 0 = desactive")
+    p.add_argument("--max-pump", type=float, default=sc.get("max_pump_h24_pct", 200),
+                   help="plafond dur du momentum h24 en %% ; 0 = desactive")
     p.add_argument("--confirm-scans", type=int, default=sc.get("confirm_scans", 1),
                    help="scans consecutifs requis avant d'etre pickable "
                         "(1 = desactive)")
@@ -2327,7 +2354,8 @@ def main():
         funnel = {}
         candidates = selective_picks(tokens, args.min_score, 40,
                                      exclude_mints=excluded_mints, max_dd=args.max_dd,
-                                     funnel=funnel)
+                                     funnel=funnel, min_age_hours=args.min_age,
+                                     max_pump_h24=args.max_pump or None)
         if open_mints:
             print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
         in_cooldown = cooldown - open_mints
