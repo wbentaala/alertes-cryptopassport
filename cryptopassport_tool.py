@@ -988,13 +988,23 @@ def audit_rec(rec: dict, live_price=None) -> dict:
                 first_hit[key] = "live"
                 hit_price[key] = live_price
 
+    # rec.high/rec.low = source autoritaire (snapshots ET prix live des scans).
+    # Fusion : le vrai pic/trough est connu meme quand les snapshots manquent.
+    rh, rl = rec.get("high"), rec.get("low")
+    if rh:
+        true_high = max(true_high, rh)
+    if rl:
+        true_low = min(true_low, rl)
+
     # --- Coherence : niveaux TP tries ? flags stockes vs realite ? ---
     issues = []
     tps = [rec[k] for k in ("tp1", "tp2", "tp3") if rec.get(k)]
     if tps != sorted(tps):
         issues.append("niveaux TP pas croissants (ancien bug tp_levels)")
 
-    recomputed = {k: (k in first_hit) for k in ("tp1", "tp2", "tp3")}
+    # atteint si snapshot OU si le vrai pic (rec.high) a depasse le niveau
+    recomputed = {k: ((k in first_hit) or bool(rec.get(k) and rh and rh >= rec[k]))
+                  for k in ("tp1", "tp2", "tp3")}
     for k in ("tp1_hit", "tp2_hit", "tp3_hit"):
         base = k.replace("_hit", "")
         stored = bool(rec.get(k))
@@ -1654,25 +1664,38 @@ def format_audit_report(audits: list, history: dict = None) -> str:
             f"| bas {fmt_price(a['true_low'])} ({a['mae_pct']:+.0f}%)"
             f" | {a['n_snapshots']} snapshots"
         )
-        # ce qui a vraiment ete touche PENDANT la position (avant cloture)
+        # Niveaux atteints : etat paper (autoritaire, suivi via prix live)
+        # + timestamps snapshots quand disponibles. Les snapshots sont souvent
+        # vides (retention ~2j) ; le paper state est le veritable enregistrement
+        # de ce qui a ete declenche — d'ou la coherence avec Plan simule/Suiveur.
         entry_p = rec.get("entry_price") or 0
+        paper_s = rec.get("paper") or {}
+        sold_labels = [s.get("label") for s in paper_s.get("sells", [])
+                       if s.get("label")]
+        closed = rec.get("closed")
         touched = []
         for k in ("tp1", "tp2", "tp3"):
             ts = a["first_hit"].get(k)
+            hp = a.get("hit_price", {}).get(k)
+            pct_txt = ""
+            if hp and entry_p:
+                pct_txt = (f" à {fmt_price(hp)} "
+                           f"({(hp / entry_p - 1) * 100:+.0f}%)")
             if ts:
-                hp = a.get("hit_price", {}).get(k)
-                pct_txt = ""
-                if hp and entry_p:
-                    pct_txt = (f" à {fmt_price(hp)} "
-                               f"({(hp / entry_p - 1) * 100:+.0f}%)")
                 touched.append(f"{k.upper()} le {_fmt_ts(ts)}{pct_txt}")
-        if a["sl_ts"]:
-            sl_lvl = rec.get("sl")
-            sl_txt = ""
-            if sl_lvl and entry_p:
+            elif k.upper() in sold_labels or a["recomputed"].get(k):
+                touched.append(f"{k.upper()} atteint{pct_txt}")
+        # sortie finale (SL / TRAIL / TIMEOUT) — TP3 couvert par la boucle tp3
+        if closed == "SL":
+            if a["sl_ts"]:
+                sl_lvl = rec.get("sl")
                 sl_txt = (f" à {fmt_price(sl_lvl)} "
-                          f"({(sl_lvl / entry_p - 1) * 100:+.0f}%)")
-            touched.append(f"SL le {_fmt_ts(a['sl_ts'])}{sl_txt}")
+                          f"({(sl_lvl / entry_p - 1) * 100:+.0f}%)") if sl_lvl and entry_p else ""
+                touched.append(f"SL le {_fmt_ts(a['sl_ts'])}{sl_txt}")
+            else:
+                touched.append("SL atteint")
+        elif closed in ("TRAIL", "TIMEOUT"):
+            touched.append(closed)
         lines.append("   Atteints: " + (", ".join(touched) if touched else "rien"))
         # plan simule (tranches d'achat/vente executees)
         p = rec.get("paper")
