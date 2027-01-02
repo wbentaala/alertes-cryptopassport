@@ -34,14 +34,17 @@ TIER_RANK = {"clean": 0, "caution": 1, "high": 2, "danger": 3}
 STATUS_RANK = {"live": 3, "inactive": 2, "dead": 1, "rugged": 0}
 
 
+TOKEN_SELECT = ("mint,symbol,name,deployer,risk_score,risk_tier,status,phase,"
+                "liquidity_usd,real_liq_usd,peak_liq_usd,holders,top10_pct,"
+                "top1_pct,mcap,volume_h24,buys,sells,price_usd,price_now,"
+                "ath_price,metrics,momentum_score,lp_burned,mint_revoked,"
+                "freeze_revoked,pool_created_at,socials")
+
+
 def fetch_tokens(tiers=("clean", "caution"), statuses=("live", "inactive"),
                  phase=None, limit=500, min_liq=500):
     params = {
-        "select": ("mint,symbol,name,deployer,risk_score,risk_tier,status,phase,"
-                   "liquidity_usd,real_liq_usd,peak_liq_usd,holders,top10_pct,"
-                   "top1_pct,mcap,volume_h24,buys,sells,price_usd,price_now,"
-                   "ath_price,metrics,momentum_score,lp_burned,mint_revoked,"
-                   "freeze_revoked,pool_created_at,socials"),
+        "select": TOKEN_SELECT,
         "risk_tier": "in.(" + ",".join(tiers) + ")",
         "status": "in.(" + ",".join(statuses) + ")",
         "limit": limit,
@@ -1210,24 +1213,123 @@ def build_universe_list() -> str:
     return "\n".join(lines)
 
 
+def find_token_by_query(query: str):
+    """Trouve un token par symbole (insensible a la casse) ou prefixe de mint.
+
+    Cherche sur TOUS les tiers (clean/caution/high/danger). Si plusieurs
+    tokens partagent le symbole, retourne le plus liquide.
+    """
+    q = (query or "").strip()
+    if not q:
+        return None
+    try:
+        r = requests.get(f"{SUPABASE_URL}/tokens",
+                         params={"select": TOKEN_SELECT,
+                                 "symbol": f"ilike.{q}", "limit": 10},
+                         headers=HEADERS, timeout=30)
+        results = r.json() if r.ok else []
+        if not results:
+            r = requests.get(f"{SUPABASE_URL}/tokens",
+                             params={"select": TOKEN_SELECT,
+                                     "mint": f"like.{q}%", "limit": 10},
+                             headers=HEADERS, timeout=30)
+            results = r.json() if r.ok else []
+    except requests.RequestException:
+        return None
+    if not results:
+        return None
+    return max(results, key=lambda t: (t.get("real_liq_usd")
+                                       or t.get("liquidity_usd") or 0))
+
+
+def why_not_picked(t: dict, min_score: float, max_dd: float,
+                   cooldown_h: float, confirm_scans: int,
+                   sol_skip: float) -> list:
+    """Raisons pour lesquelles ce token n'est pas (ou ne serait pas) pické."""
+    reasons = []
+    tier = t.get("risk_tier")
+    if tier not in ("clean", "caution"):
+        reasons.append(f"tier {str(tier).upper()} — seuls clean/caution sont eligibles")
+    if t.get("status") != "live":
+        reasons.append(f"statut {str(t.get('status')).upper()} — seuls les tokens "
+                       f"live sont pickables")
+    liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+    if liq < 5000:
+        reasons.append(f"liquidite {fmt_usd(liq)} < 5k$ minimum")
+    if not (t.get("volume_h24") or 0) > 0:
+        reasons.append("aucun volume sur 24h")
+    if (t.get("deployer_warning") or "").startswith("createur marque SCAM"):
+        reasons.append("createur marque SCAM par le scanner")
+    price = t.get("price_now") or t.get("price_usd") or 0
+    ath = t.get("ath_price")
+    if ath and price and (1 - price / ath) * 100 > max_dd:
+        reasons.append(f"drawdown ATH {(1 - price / ath) * 100:.0f}% "
+                       f"> {max_dd:.0f}% maximum")
+    if (t.get("score") or 0) < min_score:
+        pen = []
+        for key, lbl in (("pump_penalty", "pump extreme"),
+                         ("dump_penalty", "chute recente"),
+                         ("ath_penalty", "distance ATH"),
+                         ("dex_penalty", "criteres dex")):
+            v = t.get(key)
+            if v:
+                pen.append(f"{lbl} -{v:.0f}")
+        pen_txt = f" ({', '.join(pen)})" if pen else ""
+        reasons.append(f"score {t.get('score', 0):.0f} < seuil {min_score:g}{pen_txt}")
+    # filtre de demande
+    d = t.get("dex")
+    if d:
+        b, s = d.get("buys_h24") or 0, d.get("sells_h24") or 0
+        bp = b / (b + s) if (b + s) else 0.5
+        ch1 = d.get("ch_h1") or 0
+        ch6 = d.get("ch_h6") or 0
+        if bp < 0.45:
+            reasons.append(f"pression achats {bp * 100:.0f}% < 45% (filtre demande)")
+        elif not (ch1 > 0 or ch6 > 0):
+            reasons.append(f"momentum h1/h6 negatif ({ch1:+.0f}% / {ch6:+.0f}%) "
+                           f"(filtre demande)")
+    # historique : position ouverte ou cooldown
+    for r in load_history().get("recs", []):
+        if r.get("mint") != t.get("mint"):
+            continue
+        if not r.get("closed"):
+            reasons.append("deja recommande — position ouverte en cours")
+        elif r.get("closed_at"):
+            try:
+                ca = datetime.fromisoformat(r["closed_at"])
+                age_h = (datetime.now(timezone.utc) - ca).total_seconds() / 3600
+                if age_h < cooldown_h:
+                    reasons.append(f"cooldown re-entree — "
+                                   f"{cooldown_h - age_h:.0f}h restants")
+            except (ValueError, TypeError):
+                pass
+        break
+    # confirmation multi-scans
+    streak = (load_state().get("candidates", {})
+              .get(t.get("mint"), {}).get("count", 0))
+    if streak < confirm_scans:
+        reasons.append(f"confirmation multi-scans : {streak}/{confirm_scans} "
+                       f"(N scans consecutifs requis)")
+    # regime marche (global)
+    try:
+        _, sol_chg = get_sol_market()
+    except Exception:
+        sol_chg = None
+    if sol_chg is not None and sol_chg < sol_skip:
+        reasons.append(f"regime baissier actif (SOL {sol_chg:+.1f}%/24h, "
+                       f"seuil {sol_skip:g}%) — aucun pick pour le moment")
+    return reasons
+
+
 def build_live_analysis(query: str) -> str:
     """Analyse live d'un token absent de l'historique (donnees du scan courant).
 
-    Retourne le rapport HTML complet (meme rendu qu'un pick) ou None si le
-    token est introuvable.
+    Retourne le rapport HTML complet (meme rendu qu'un pick) + les raisons
+    eventuelles de non-recommendation, ou None si le token est introuvable.
     """
-    q = (query or "").strip().lower()
-    if not q:
+    t = find_token_by_query(query)
+    if not t:
         return None
-    tokens = fetch_tokens(limit=500)
-    matches = [t for t in tokens
-               if (t.get("symbol") or "").strip().lower() == q
-               or (t.get("mint") or "").lower().startswith(q)]
-    if not matches:
-        return None
-    # plusieurs tokens avec le meme symbole : on garde le plus liquide
-    t = max(matches, key=lambda x: (x.get("real_liq_usd")
-                                    or x.get("liquidity_usd") or 0))
 
     # pipeline d'analyse complet (identique aux picks)
     t["score"] = score_token(t)
@@ -1256,6 +1358,25 @@ def build_live_analysis(query: str) -> str:
     lines = ["🔎 <b>ANALYSE LIVE</b> — token pas encore recommande "
              "(pas d'historique de trade)", ""]
     lines.append(build_token_block(t, 1, label="🔎 <b>ANALYSE</b>"))
+
+    # pourquoi ce token n'est-il pas (ou n'a-t-il pas ete) recommande ?
+    sc = load_config().get("scanner", {})
+    excluded = why_not_picked(
+        t,
+        min_score=sc.get("min_score", 75),
+        max_dd=sc.get("max_ath_drawdown_pct", 60),
+        cooldown_h=sc.get("reentry_cooldown_hours", 48),
+        confirm_scans=sc.get("confirm_scans", 2),
+        sol_skip=sc.get("sol_drop_skip_pct", -3.0),
+    )
+    lines.append("")
+    if excluded:
+        lines.append("🚫 <b>POURQUOI PAS RECOMMANDE :</b>")
+        for r in excluded:
+            lines.append(f"   • {r}")
+    else:
+        lines.append("✅ <b>Passe tous les filtres actuels</b> — n'etait pas dans "
+                     "le top 3 du dernier scan (classement par score)")
     return "\n".join(lines)
 
 
