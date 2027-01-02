@@ -941,6 +941,7 @@ def audit_rec(rec: dict, live_price=None) -> dict:
     true_high, true_low, current = entry, entry, entry
     post_high = None        # plus haut APRES la cloture (informatif)
     first_hit = {}          # "tp1"/"tp2"/"tp3" -> ts du premier atteinte
+    hit_price = {}          # "tp1"/"tp2"/"tp3" -> prix au moment du hit
     sl_ts = None
     for ts, price in snapshots:
         ts_dt = _parse_ts(ts)
@@ -957,6 +958,7 @@ def audit_rec(rec: dict, live_price=None) -> dict:
             lvl = rec.get(key)
             if lvl and price >= lvl and key not in first_hit:
                 first_hit[key] = ts
+                hit_price[key] = price
 
     # Prix courant = derniere observation (miroir de update_history)
     if live_price and not rec.get("closed"):
@@ -966,6 +968,7 @@ def audit_rec(rec: dict, live_price=None) -> dict:
             lvl = rec.get(key)
             if lvl and live_price >= lvl and key not in first_hit:
                 first_hit[key] = "live"
+                hit_price[key] = live_price
 
     # --- Coherence : niveaux TP tries ? flags stockes vs realite ? ---
     issues = []
@@ -1000,6 +1003,7 @@ def audit_rec(rec: dict, live_price=None) -> dict:
         "true_low": true_low,
         "current": current,
         "first_hit": first_hit,
+        "hit_price": hit_price,
         "sl_ts": sl_ts,
         "recomputed": recomputed,
         "event_order": event_order,
@@ -1275,13 +1279,24 @@ def format_audit_report(audits: list, history: dict = None) -> str:
             f" | {a['n_snapshots']} snapshots"
         )
         # ce qui a vraiment ete touche PENDANT la position (avant cloture)
+        entry_p = rec.get("entry_price") or 0
         touched = []
         for k in ("tp1", "tp2", "tp3"):
             ts = a["first_hit"].get(k)
             if ts:
-                touched.append(f"{k.upper()} le {_fmt_ts(ts)}")
+                hp = a.get("hit_price", {}).get(k)
+                pct_txt = ""
+                if hp and entry_p:
+                    pct_txt = (f" à {fmt_price(hp)} "
+                               f"({(hp / entry_p - 1) * 100:+.0f}%)")
+                touched.append(f"{k.upper()} le {_fmt_ts(ts)}{pct_txt}")
         if a["sl_ts"]:
-            touched.append(f"SL le {_fmt_ts(a['sl_ts'])}")
+            sl_lvl = rec.get("sl")
+            sl_txt = ""
+            if sl_lvl and entry_p:
+                sl_txt = (f" à {fmt_price(sl_lvl)} "
+                          f"({(sl_lvl / entry_p - 1) * 100:+.0f}%)")
+            touched.append(f"SL le {_fmt_ts(a['sl_ts'])}{sl_txt}")
         lines.append("   Atteints: " + (", ".join(touched) if touched else "rien"))
         # plan simule (tranches d'achat/vente executees)
         p = rec.get("paper")
@@ -1301,11 +1316,15 @@ def format_audit_report(audits: list, history: dict = None) -> str:
             if p.get("closed") == "TRAIL" and p.get("exit_price"):
                 exit_p = p["exit_price"]
                 hi = a["true_high"]
+                ep = rec.get("entry_price") or 0
+                exit_pct = f" ({(exit_p / ep - 1) * 100:+.0f}%)" if ep else ""
                 trail_txt = ""
                 if hi:
-                    trail_txt = (f" après un pic à {fmt_price(hi)} "
+                    hi_pct = f" ({(hi / ep - 1) * 100:+.0f}%)" if ep else ""
+                    trail_txt = (f" après un pic à {fmt_price(hi)}{hi_pct} "
                                  f"(-{TRAIL_PCT:.0f}% du pic)")
-                lines.append(f"   🛡 Suiveur: sortie {fmt_price(exit_p)}{trail_txt}")
+                lines.append(f"   🛡 Suiveur: sortie {fmt_price(exit_p)}{exit_pct}"
+                             f"{trail_txt}")
         if a["n_snapshots"] == 0:
             lines.append("   ⚠️ Couverture snapshots nulle : le site n'a pas historise ce "
                          "token — verification limitee au prix courant uniquement.")
