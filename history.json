@@ -1022,6 +1022,113 @@
       "sol_at_close": 60.08
     },
     {
+      "mint": "8LfGm2V7n27JRxdNuJsWoWJxHCwtDGZUxU3SU1wpump",
+      "symbol": "2027",
+      "recommended_at": "2026-12-29T09:00:57.158220+00:00",
+      "entry_price": 0.001439,
+      "score": 81.05,
+      "tp1": 0.001997,
+      "tp2": 0.0021585,
+      "tp3": 0.003994,
+      "sl": 0.0010072999999999998,
+      "high": 0.003454,
+      "low": 0.0008226,
+      "tp1_hit": true,
+      "tp2_hit": true,
+      "tp3_hit": false,
+      "closed": "SL",
+      "result_pct": -30.0,
+      "result_r": -1.0,
+      "sol_at_entry": 59.83,
+      "last_checked": "2026-12-30T15:00:58.915568+00:00",
+      "paper": {
+        "entry": 0.001439,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.001439
+          },
+          {
+            "frac": 0.3,
+            "price": 0.0012951
+          },
+          {
+            "frac": 0.2,
+            "price": 0.0011512
+          }
+        ],
+        "sells": [
+          {
+            "label": "TP1",
+            "price": 0.001997
+          },
+          {
+            "label": "TP2",
+            "price": 0.0021585
+          }
+        ],
+        "units": 0.0,
+        "units_bought": 752.8376187167014,
+        "cash_in": 1.0,
+        "cash_out": 0.9734987259671067,
+        "closed": "SL",
+        "exit_price": 0.0010072999999999998
+      },
+      "last_price": 0.001252,
+      "exit_price": 0.0010072999999999998,
+      "closed_at": "2026-12-30T15:01:03.035085+00:00",
+      "sol_at_close": 60.54
+    },
+    {
+      "mint": "5b5prUum7FHfEhbsAkv2Y5SLxNu8xsg9p6PNhJ2kpump",
+      "symbol": "Pilly",
+      "recommended_at": "2026-12-29T11:01:10.737746+00:00",
+      "entry_price": 0.0007661,
+      "score": 79.26,
+      "tp1": 0.00114915,
+      "tp2": 0.00155575480926,
+      "tp3": 0.00311150961852,
+      "sl": 0.0005362699999999999,
+      "high": 0.0009558,
+      "low": 0.0005046,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "closed": "SL",
+      "result_pct": -30.0,
+      "result_r": -1.0,
+      "sol_at_entry": 59.41,
+      "last_checked": "2026-12-30T23:00:58.100612+00:00",
+      "paper": {
+        "entry": 0.0007661,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.0007661
+          },
+          {
+            "frac": 0.3,
+            "price": 0.0006894900000000001
+          },
+          {
+            "frac": 0.2,
+            "price": 0.0006128800000000001
+          }
+        ],
+        "sells": [],
+        "units": 0.0,
+        "units_bought": 1414.0886742374796,
+        "cash_in": 1.0,
+        "cash_out": 0.7583333333333331,
+        "closed": "SL",
+        "exit_price": 0.0005362699999999999
+      },
+      "last_price": 0.0005046,
+      "exit_price": 0.0005362699999999999,
+      "closed_at": "2026-12-30T23:01:01.001127+00:00",
+      "sol_at_close": 59.81
+    },
+    {
       "mint": "EqfSD47XKaURieEn2JNSD5Tpa9hvL9KhcMSaHv8pump",
       "symbol": "GOAT",
       "recommended_at": "2026-12-29T17:00:59.333362+00:00",
@@ -1394,6 +1501,225 @@
       "sol_at_close": 61.4
     },
     {
+      "mint": "9Dhqtqn6CbMobNBcEZVDD6MUNJjsxdx4RNrtKWAUSoLC",
+      "symbol": "SOLC",
+      "recommended_at": "2026-12-31T09:00:53.427970+00:00",
+      "entry_price": 0.001632,
+      "score": 81.16,
+      "tp1": 0.002448,
+      "tp2": 0.00365627376426,
+      "tp3": 0.00731254752852,
+      "sl": 0.0011424,
+      "high": 0.002565,
+      "low": 0.001399,
+      "tp1_hit": true,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "closed": null,
+      "result_pct": null,
+      "result_r": null,
+      "sol_at_entry": 60.74,
+      "last_checked": "2027-01-01T23:00:52.274596+00:00",
+      "paper": {
+        "entry": 0.001632,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.001632
+          },
+          {
+            "frac": 0.3,
+            "price": 0.0014688
+          }
+        ],
+        "sells": [
+          {
+            "label": "TP1",
+            "price": 0.002448
+          }
+        ],
+        "units": 357.43464052287584,
+        "units_bought": 510.6209150326797,
+        "cash_in": 0.8,
+        "cash_out": 0.37499999999999994,
+        "closed": null,
+        "exit_price": null
+      },
+      "entry_dex": {
+        "score": 81.16,
+        "risk_score": 30,
+        "risk_tier": "caution",
+        "price": 0.001632,
+        "ath_drawdown_pct": 55.4,
+        "liq": 134179.38,
+        "holders": 9985,
+        "top10_pct": 23.350127030935063,
+        "volume_h24": 424401.43,
+        "buy_pressure": 0.45,
+        "ch_h1": -2.37,
+        "ch_h6": 5.64,
+        "ch_h24": 43.44,
+        "vol_h24": 424248.4,
+        "turnover": 3.162,
+        "age_days": 10.4,
+        "pump_penalty": 0.0,
+        "dump_penalty": 0.0,
+        "ath_penalty": 6.1,
+        "dex_penalty": 0.0,
+        "sol_price": 60.74
+      },
+      "last_price": 0.001399
+    },
+    {
+      "mint": "kYviW4zcJdkZ4ChbCurxr1aZPKCtSgWwLgqceqjpump",
+      "symbol": "AINN",
+      "recommended_at": "2026-12-31T09:00:53.427990+00:00",
+      "entry_price": 0.001807,
+      "score": 72.73,
+      "tp1": 0.00215635622026,
+      "tp2": 0.0027105,
+      "tp3": 0.00431271244052,
+      "sl": 0.0012649,
+      "high": 0.00185,
+      "low": 0.001222,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "closed": "SL",
+      "result_pct": -30.0,
+      "result_r": -1.0,
+      "sol_at_entry": 60.74,
+      "last_checked": "2026-12-31T17:01:00.957740+00:00",
+      "paper": {
+        "entry": 0.001807,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.001807
+          },
+          {
+            "frac": 0.3,
+            "price": 0.0016263
+          },
+          {
+            "frac": 0.2,
+            "price": 0.0014456
+          }
+        ],
+        "sells": [],
+        "units": 0.0,
+        "units_bought": 599.5203836930456,
+        "cash_in": 1.0,
+        "cash_out": 0.7583333333333333,
+        "closed": "SL",
+        "exit_price": 0.0012649
+      },
+      "entry_dex": {
+        "score": 72.73,
+        "risk_score": 8,
+        "risk_tier": "clean",
+        "price": 0.001807,
+        "ath_drawdown_pct": 16.2,
+        "liq": 191599.66,
+        "holders": 5156,
+        "top10_pct": 15.683979721912841,
+        "volume_h24": 3656083.32,
+        "buy_pressure": 0.49,
+        "ch_h1": -5.86,
+        "ch_h6": 10.88,
+        "ch_h24": 310,
+        "vol_h24": 3656502.67,
+        "turnover": 19.084,
+        "age_days": 1.2,
+        "pump_penalty": 10.0,
+        "dump_penalty": 8.0,
+        "ath_penalty": 0.0,
+        "dex_penalty": 3.0,
+        "sol_price": 60.74
+      },
+      "last_price": 0.00154,
+      "exit_price": 0.0012649,
+      "closed_at": "2026-12-31T17:01:05.926796+00:00",
+      "sol_at_close": 59.29
+    },
+    {
+      "mint": "6xsghHvAe5a6NAcCriVsyeWbDYoHn9xNsx4sGfVwpump",
+      "symbol": "XCOL",
+      "recommended_at": "2026-12-31T13:01:10.378393+00:00",
+      "entry_price": 0.0007098,
+      "score": 76.52,
+      "tp1": 0.00075953266065,
+      "tp2": 0.0010647,
+      "tp3": 0.0015190653213,
+      "sl": 0.00049686,
+      "high": 0.000822,
+      "low": 0.0004743,
+      "tp1_hit": true,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "closed": "SL",
+      "result_pct": -30.0,
+      "result_r": -1.0,
+      "sol_at_entry": 62.33,
+      "last_checked": "2027-01-01T15:00:51.227214+00:00",
+      "paper": {
+        "entry": 0.0007098,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.0007098
+          },
+          {
+            "frac": 0.3,
+            "price": 0.00063882
+          },
+          {
+            "frac": 0.2,
+            "price": 0.00056784
+          }
+        ],
+        "sells": [
+          {
+            "label": "TP1",
+            "price": 0.00075953266065
+          }
+        ],
+        "units": 0.0,
+        "units_bought": 1526.2515262515262,
+        "cash_in": 1.0,
+        "cash_out": 0.8508497677690899,
+        "closed": "SL",
+        "exit_price": 0.00049686
+      },
+      "entry_dex": {
+        "score": 76.52,
+        "risk_score": 8,
+        "risk_tier": "clean",
+        "price": 0.0007098,
+        "ath_drawdown_pct": 6.5,
+        "liq": 72270.48,
+        "holders": 477,
+        "top10_pct": 26.999127696430065,
+        "volume_h24": 198966.88,
+        "buy_pressure": 0.66,
+        "ch_h1": 4.99,
+        "ch_h6": 48.27,
+        "ch_h24": 176,
+        "vol_h24": 200957.17,
+        "turnover": 2.781,
+        "age_days": 2.6,
+        "pump_penalty": 10.0,
+        "dump_penalty": 0.0,
+        "ath_penalty": 0.0,
+        "dex_penalty": 0.0,
+        "sol_price": 62.33
+      },
+      "last_price": 0.0006091,
+      "exit_price": 0.00049686,
+      "closed_at": "2027-01-01T15:00:55.978637+00:00",
+      "sol_at_close": 60.36
+    },
+    {
       "mint": "EsFhxXxbuvWbNUVbhmdXkCfVXV9n69ULfrHVBmiPCMmE",
       "symbol": "SAM",
       "recommended_at": "2026-12-31T15:00:51.747134+00:00",
@@ -1692,6 +2018,67 @@
       "sol_at_close": 60.36
     },
     {
+      "mint": "EsFhxXxbuvWbNUVbhmdXkCfVXV9n69ULfrHVBmiPCMmE",
+      "symbol": "SAM",
+      "recommended_at": "2027-01-01T17:00:50.241476+00:00",
+      "entry_price": 0.0003877,
+      "score": 84.5,
+      "tp1": 0.00058155,
+      "tp2": 0.000679,
+      "tp3": 0.001358,
+      "sl": 0.00027139,
+      "high": 0.0005333,
+      "low": 0.0003493,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "closed": null,
+      "result_pct": null,
+      "result_r": null,
+      "sol_at_entry": 60.68,
+      "last_checked": "2027-01-01T23:00:52.274596+00:00",
+      "paper": {
+        "entry": 0.0003877,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.0003877
+          }
+        ],
+        "sells": [],
+        "units": 1289.6569512509673,
+        "units_bought": 1289.6569512509673,
+        "cash_in": 0.5,
+        "cash_out": 0.0,
+        "closed": null,
+        "exit_price": null
+      },
+      "entry_dex": {
+        "score": 84.5,
+        "risk_score": 0,
+        "risk_tier": "clean",
+        "price": 0.0003877,
+        "ath_drawdown_pct": 42.9,
+        "liq": 69352.95,
+        "holders": 207288,
+        "top10_pct": 20.141789668261005,
+        "volume_h24": 1645874.23,
+        "buy_pressure": 0.67,
+        "ch_h1": -22.41,
+        "ch_h6": 53.63,
+        "ch_h24": 73.3,
+        "vol_h24": 1639150.99,
+        "turnover": 23.635,
+        "age_days": 1.2,
+        "pump_penalty": 10.0,
+        "dump_penalty": 0.0,
+        "ath_penalty": 1.2,
+        "dex_penalty": 3.0,
+        "sol_price": 60.68
+      },
+      "last_price": 0.0004039
+    },
+    {
       "mint": "9D1vMKCHxfQBju7bqTCMuYQTetGdkRZT4NZ3buHUpump",
       "symbol": "SIR",
       "recommended_at": "2027-01-01T19:00:52.939087+00:00",
@@ -1751,6 +2138,76 @@
         "sol_price": 60.68
       },
       "last_price": 0.002296
+    },
+    {
+      "mint": "6xsghHvAe5a6NAcCriVsyeWbDYoHn9xNsx4sGfVwpump",
+      "symbol": "XCOL",
+      "recommended_at": "2027-01-01T19:00:52.939119+00:00",
+      "entry_price": 0.0005678,
+      "score": 85.44,
+      "tp1": 0.000822,
+      "tp2": 0.0008517,
+      "tp3": 0.001644,
+      "sl": 0.00039746,
+      "high": 0.001036,
+      "low": 0.0005548,
+      "tp1_hit": true,
+      "tp2_hit": true,
+      "tp3_hit": false,
+      "closed": null,
+      "result_pct": null,
+      "result_r": null,
+      "sol_at_entry": 60.68,
+      "last_checked": "2027-01-01T23:00:52.274596+00:00",
+      "paper": {
+        "entry": 0.0005678,
+        "buys": [
+          {
+            "frac": 0.5,
+            "price": 0.0005678
+          }
+        ],
+        "sells": [
+          {
+            "label": "TP1",
+            "price": 0.000822
+          },
+          {
+            "label": "TP2",
+            "price": 0.0008517
+          }
+        ],
+        "units": 369.8485382176823,
+        "units_bought": 880.5917576611482,
+        "cash_in": 0.5,
+        "cash_out": 0.4271539274392392,
+        "closed": null,
+        "exit_price": null
+      },
+      "entry_dex": {
+        "score": 85.44,
+        "risk_score": 8,
+        "risk_tier": "clean",
+        "price": 0.0005678,
+        "ath_drawdown_pct": 30.9,
+        "liq": 64859.24,
+        "holders": 477,
+        "top10_pct": 26.150162652069564,
+        "volume_h24": 89314.96,
+        "buy_pressure": 0.59,
+        "ch_h1": -5.53,
+        "ch_h6": 3.51,
+        "ch_h24": -14.77,
+        "vol_h24": 89523.12,
+        "turnover": 1.38,
+        "age_days": 3.8,
+        "pump_penalty": 0.9,
+        "dump_penalty": 0.0,
+        "ath_penalty": 0.0,
+        "dex_penalty": 0.0,
+        "sol_price": 60.68
+      },
+      "last_price": 0.000909
     },
     {
       "mint": "A6oPdSiPfooesLHUaf6q5dc6Zssri7nFoGhNrYL2pump",
