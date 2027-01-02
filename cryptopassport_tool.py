@@ -1194,29 +1194,82 @@ def cooldown_mints(history: dict, hours: float) -> set:
     return mints
 
 
+def fmt_age(days):
+    """Formate un age en jours en version compacte (3j, 2m, 1a)."""
+    if days is None:
+        return "?"
+    if days < 1:
+        return "<1j"
+    if days < 30:
+        return f"{int(days)}j"
+    if days < 365:
+        return f"{int(days // 30)}m"
+    return f"{int(days // 365)}a"
+
+
 def build_universe_list() -> str:
-    """Liste complete des tokens analysables (tiers clean+caution), par score."""
+    """Liste des tokens analysables (clean+caution), par score, avec age,
+    holders, pression d'achat et distance a l'ATH."""
     tokens = fetch_tokens(tiers=("clean", "caution"),
                           statuses=("live", "inactive"), limit=500)
     for t in tokens:
         t["score"] = score_token(t)
+
+    # enrichment DexScreener (pression d'achat + age de secours) — best effort
+    dex = {}
+    mints = [t.get("mint") for t in tokens if t.get("mint")]
+    if mints:
+        try:
+            dex = fetch_dexscreener(mints)
+        except Exception:
+            dex = {}
+
+    now = datetime.now(timezone.utc)
+    for t in tokens:
+        # age : pool_created_at (site) d'abord, sinon DexScreener pairCreatedAt
+        age = None
+        created = t.get("pool_created_at")
+        if created:
+            try:
+                age = (now - datetime.fromisoformat(created)).total_seconds() / 86400
+            except (ValueError, TypeError):
+                age = None
+        if age is None:
+            pc = (dex.get(t.get("mint")) or {}).get("pairCreatedAt")
+            if pc:
+                age = (time.time() * 1000 - pc) / 86400000
+        t["_age_days"] = age
+
     tokens.sort(key=lambda t: t["score"], reverse=True)
 
     lines = [f"📋 <b>UNIVERS CRYPTOPASSPORT</b> — {len(tokens)} tokens "
-             f"analysables (clean + caution)", ""]
+             f"analysables (clean + caution)",
+             "<i>score | tier/risque | 💧liq 👥holders 📅âge 🛒achats% | vs ATH"
+             " | 💤=inactif</i>", ""]
     for t in tokens:
         tier = t.get("risk_tier", "?")
         liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+        holders = t.get("holders") or 0
         ath = t.get("ath_price")
         price = t.get("price_now") or t.get("price_usd") or 0
         ath_txt = f" | {(price / ath - 1) * 100:+.0f}% ATH" if ath and price else ""
+        # pression d'achat 24h (DexScreener, best effort)
+        bp_txt = ""
+        pair = dex.get(t.get("mint"))
+        if pair:
+            tx = ((pair.get("txns") or {}).get("h24")) or {}
+            b, s = tx.get("buys") or 0, tx.get("sells") or 0
+            if b + s:
+                bp_txt = f" | 🛒{b / (b + s) * 100:.0f}%"
+        inact = "" if t.get("status") == "live" else " 💤"
         lines.append(
             f"{TIER_EMOJI.get(tier, '⚪')} <b>{esc(t.get('symbol'))}</b> — "
             f"{t['score']:.0f} | {esc(tier)}/{t.get('risk_score')} | "
-            f"💧{fmt_usd(liq)} | {esc(t.get('status'))}{ath_txt}")
+            f"💧{fmt_usd(liq)} | 👥{holders} | 📅{fmt_age(t.get('_age_days'))}"
+            f"{bp_txt}{ath_txt}{inact}")
     lines.append("")
-    lines.append("💡 <i>audit &lt;SYMBOL&gt; : analyse détaillée d'un token "
-                 "(historique de trades ou live)</i>")
+    lines.append("💡 <i>audit &lt;SYMBOL&gt; : analyse détaillée (trades + plan "
+                 "+ pourquoi pas recommandé)</i>")
     return "\n".join(lines)
 
 
@@ -1374,7 +1427,7 @@ def build_live_analysis(query: str) -> str:
         min_score=sc.get("min_score", 75),
         max_dd=sc.get("max_ath_drawdown_pct", 60),
         cooldown_h=sc.get("reentry_cooldown_hours", 48),
-        confirm_scans=sc.get("confirm_scans", 2),
+        confirm_scans=sc.get("confirm_scans", 1),
         sol_skip=sc.get("sol_drop_skip_pct"),
     )
     lines.append("")
@@ -2013,8 +2066,9 @@ def main():
                    help="score minimum pour etre qualifie")
     p.add_argument("--max-dd", type=float, default=sc.get("max_ath_drawdown_pct", 60),
                    help="drawdown max vs ATH en %% (ex: 60 = prix >= 40%% de l'ATH)")
-    p.add_argument("--confirm-scans", type=int, default=sc.get("confirm_scans", 2),
-                   help="scans consecutifs requis avant d'etre pickable")
+    p.add_argument("--confirm-scans", type=int, default=sc.get("confirm_scans", 1),
+                   help="scans consecutifs requis avant d'etre pickable "
+                        "(1 = desactive)")
     p.add_argument("--reentry-cooldown", type=float,
                    default=sc.get("reentry_cooldown_hours", 48.0),
                    help="heures de cooldown avant re-entree sur un token cloture")
