@@ -1809,7 +1809,9 @@ def main():
                 if args.send:
                     send_telegram(msg, config)
                 return
-            report = format_audit_report(sel, history)
+            # perf limitee aux trades de cette crypto (pas tout l'historique)
+            crypto_history = {"recs": [a["rec"] for a in sel]}
+            report = format_audit_report(sel, crypto_history)
         else:
             report = format_audit_compact(audits, history)
         print(report)
@@ -2048,7 +2050,8 @@ def main():
                 print(f"[!] Aucune reco pour '{args.history_full}'{close_txt}. "
                       f"Suivies : {', '.join(missing)}")
             else:
-                audit_report = format_audit_report(sel, history)
+                crypto_history = {"recs": [a["rec"] for a in sel]}
+                audit_report = format_audit_report(sel, crypto_history)
                 print("\n" + audit_report)
         else:
             audit_report = format_audit_compact(audits, history)
