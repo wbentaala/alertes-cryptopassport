@@ -73,7 +73,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-      "last_checked": "2027-01-02T17:10:14.149880+00:00",
+      "last_checked": "2027-01-02T17:34:24.809806+00:00",
       "last_price": 0.0009756,
       "paper": {
         "entry": 0.001127,
@@ -218,7 +218,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.91,
-      "last_checked": "2027-01-02T17:10:14.149880+00:00",
+      "last_checked": "2027-01-02T17:34:24.809806+00:00",
       "paper": {
         "entry": 0.00795,
         "buys": [
@@ -236,7 +236,7 @@
         "exit_price": null,
         "high": 0.00795
       },
-      "last_price": 0.007728
+      "last_price": 0.007764
     },
     {
       "mint": "DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump",
@@ -257,7 +257,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.91,
-      "last_checked": "2027-01-02T17:10:14.149880+00:00",
+      "last_checked": "2027-01-02T17:34:24.809806+00:00",
       "paper": {
         "entry": 0.003203,
         "buys": [
@@ -275,7 +275,7 @@
         "exit_price": null,
         "high": 0.003779
       },
-      "last_price": 0.00364
+      "last_price": 0.003557
     },
     {
       "mint": "tRSp66BYKG6haCvBt6wi4y8d5z7YbMUCffEpcsxpump",
@@ -657,7 +657,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 59.06,
-      "last_checked": "2027-01-02T17:10:14.149880+00:00",
+      "last_checked": "2027-01-02T17:34:24.809806+00:00",
       "paper": {
         "entry": 0.0002036,
         "buys": [
@@ -684,7 +684,7 @@
         "exit_price": null,
         "high": 0.0002036
       },
-      "last_price": 0.0001959,
+      "last_price": 0.0001929,
       "trail_level": 0.00017305999999999997
     },
     {
@@ -706,7 +706,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.94,
-      "last_checked": "2027-01-02T17:10:14.149880+00:00",
+      "last_checked": "2027-01-02T17:34:24.809806+00:00",
       "paper": {
         "entry": 0.001318,
         "buys": [
@@ -914,7 +914,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 59.21,
-      "last_checked": "2027-01-02T17:10:14.149880+00:00",
+      "last_checked": "2027-01-02T17:34:24.809806+00:00",
       "paper": {
         "entry": 3.819e-05,
         "buys": [
