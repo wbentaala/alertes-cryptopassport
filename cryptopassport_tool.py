@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import statistics
+import difflib
 import argparse
 from datetime import datetime, timedelta, timezone
 
@@ -459,8 +460,10 @@ def _close_rec(rec: dict, status: str, exit_price: float, sol_price=None):
 
 # Calibre par backtest grille (backtest_sl.py/backtest_tp.py) + signaux d'un
 # groupe de reference (TP touches a +9/+14/+17/+33/+43%) :
-SL_PCT = 20.0                                   # stop loss -20%
+SL_PCT = 20.0                                   # stop loss initial -20%
 TP_LADDER = (1.18, 1.38, 1.80)                  # TP1 +18%, TP2 +38%, TP3 +80%
+TRAIL_PCT = 15.0                                # stop suiveur : -15% du plus haut
+                                                # (actif apres TP1 ; None = desactive)
 # (fraction du capital, facteur de prix vs entree) — achats par tranches
 BUY_PLAN = [(0.50, 1.00), (0.30, 0.94), (0.20, 0.88)]
 # ventes partielles : fraction des unites courantes ; TP3/SL/timeout = solde
@@ -471,6 +474,7 @@ def new_paper(entry_price: float) -> dict:
     return {"entry": entry_price, "buys": [], "sells": [],
             "units": 0.0, "units_bought": 0.0,
             "cash_in": 0.0, "cash_out": 0.0,
+            "high": entry_price,
             "closed": None, "exit_price": None}
 
 
@@ -488,6 +492,7 @@ def paper_step(rec: dict, price: float):
     if p["closed"]:
         return
     entry = p["entry"]
+    p["high"] = max(p.get("high", entry), price)
 
     # 1) achats : tranche remplie si le prix touche ou passe sous sa limite
     for idx, (frac, factor) in enumerate(BUY_PLAN):
@@ -511,13 +516,23 @@ def paper_step(rec: dict, price: float):
                 p["cash_out"] += sold * level
                 p["sells"].append({"label": label, "price": level})
 
-    # 3) stop loss : tout vendre au niveau du SL
-    if p["units"] > 0 and price <= rec["sl"]:
-        p["cash_out"] += p["units"] * rec["sl"]
-        p["units"] = 0.0
-        p["closed"] = "SL"
-        p["exit_price"] = rec["sl"]
-        return
+    # 3) stop : fixe avant TP1, suiveur apres (verrouille les gains)
+    if p["units"] > 0:
+        if p["sells"] and TRAIL_PCT:
+            # le stop suit le plus haut : ne descend jamais sous le SL initial
+            trail = max(rec["sl"], p["high"] * (1 - TRAIL_PCT / 100))
+            if price <= trail:
+                p["cash_out"] += p["units"] * trail
+                p["units"] = 0.0
+                p["closed"] = "TRAIL"
+                p["exit_price"] = trail
+                return
+        elif price <= rec["sl"]:
+            p["cash_out"] += p["units"] * rec["sl"]
+            p["units"] = 0.0
+            p["closed"] = "SL"
+            p["exit_price"] = rec["sl"]
+            return
 
     # 4) TP3 = sortie totale
     tp3 = rec.get("tp3")
@@ -558,7 +573,12 @@ def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
     for _ts, price in snapshots:
         rec["high"] = max(rec.get("high") or entry, price)
         rec["low"] = min(rec.get("low") or entry, price)
-        paper_step(rec, price)
+        paper_step(rec, price, sol_price=sol_price)
+        p = rec.get("paper")
+        if p and p.get("closed") == "TRAIL" and not rec.get("closed"):
+            # sortie suiveuse : le tracker simple ne connait pas ce niveau
+            _close_rec(rec, "TRAIL", p["exit_price"], sol_price)
+            return True
         if price <= sl:
             _close_rec(rec, "SL", sl, sol_price)
             return True
@@ -679,7 +699,10 @@ def update_history(history: dict, price_map: dict, sol_price=None):
         rec["last_price"] = price
         rec["high"] = max(rec.get("high") or 0, price)
         rec["low"] = min(rec.get("low") or price, price)
-        paper_step(rec, price)
+        paper_step(rec, price, sol_price=sol_price)
+        p = rec.get("paper")
+        if p and p.get("closed") == "TRAIL" and not rec.get("closed"):
+            _close_rec(rec, "TRAIL", p["exit_price"], sol_price)
 
         if rec.get("tp1") and price >= rec["tp1"]:
             rec["tp1_hit"] = True
@@ -1019,18 +1042,22 @@ def format_audit_compact(audits: list, history: dict = None) -> str:
 def filter_audits_by_crypto(audits: list, query: str):
     """Filtre les audits par symbole (insensible a la casse) ou mint.
 
-    Retourne (audits_filtres, None) si match, sinon ([], symboles_disponibles).
+    Retourne (audits_filtres, None) si match.
+    Sinon ([], symboles_disponibles, suggestions_proches) — coquilles tolerees
+    (ex: 'magaret' -> suggestion MARGARET).
     """
     q = (query or "").strip().lower()
     if not q:
-        return audits, None
+        return audits, None, []
     matched = [a for a in audits
                if (a["rec"].get("mint") or "").lower().startswith(q)
                or (a["rec"].get("symbol") or "").strip().lower() == q]
     if not matched:
         syms = sorted({(a["rec"].get("symbol") or "?").strip() for a in audits})
-        return [], syms
-    return matched, None
+        close = difflib.get_close_matches(
+            q.upper(), [s.upper() for s in syms], n=2, cutoff=0.6)
+        return [], syms, close
+    return matched, None, []
 
 
 def format_perf_report(history: dict) -> str:
@@ -1058,7 +1085,7 @@ def format_perf_report(history: dict) -> str:
     for r, pnl in rows:
         groups.setdefault(r.get("closed") or "ouvert", []).append(pnl)
     parts = []
-    for key in ("SL", "TP3", "TIMEOUT", "ouvert"):
+    for key in ("SL", "TRAIL", "TP3", "TIMEOUT", "ouvert"):
         if key in groups:
             g = groups[key]
             parts.append(f"{key}: {len(g)} ({statistics.median(g):+.1f}%)")
@@ -1528,8 +1555,10 @@ def build_pick_keyboard(mint: str) -> dict:
 
 
 def main():
+    global TRAIL_PCT
     config = load_config()
     sc = config.get("scanner", {})
+    TRAIL_PCT = sc.get("trail_pct", TRAIL_PCT)
 
     p = argparse.ArgumentParser(description="Detecteur de meilleures cryptos - CryptoPassport")
     p.add_argument("--tier", default=",".join(sc.get("tiers", ["clean", "caution"])),
@@ -1596,10 +1625,12 @@ def main():
             return
         audits = audit_history(history)
         if args.history_full:
-            sel, missing = filter_audits_by_crypto(audits, args.history_full)
+            sel, missing, close = filter_audits_by_crypto(audits, args.history_full)
             if missing is not None:
-                msg = (f"❌ Aucune recommandation pour '{args.history_full}'.\n"
-                       f"Suivies : {', '.join(missing)}")
+                msg = f"❌ Aucune recommandation pour '{args.history_full}'."
+                if close:
+                    msg += f"\n💡 Vouliez-vous dire : {', '.join(close)} ?"
+                msg += f"\nSuivies : {', '.join(missing)}"
                 print(msg)
                 if args.send:
                     send_telegram(msg, config)
@@ -1806,9 +1837,10 @@ def main():
     if args.history:
         audits = audit_history(history, price_map)
         if args.history_full:
-            sel, missing = filter_audits_by_crypto(audits, args.history_full)
+            sel, missing, close = filter_audits_by_crypto(audits, args.history_full)
             if missing is not None:
-                print(f"[!] Aucune reco pour '{args.history_full}'. "
+                close_txt = f" (vouliez-vous dire : {', '.join(close)} ?)" if close else ""
+                print(f"[!] Aucune reco pour '{args.history_full}'{close_txt}. "
                       f"Suivies : {', '.join(missing)}")
             else:
                 audit_report = format_audit_report(sel, history)
