@@ -1317,14 +1317,15 @@ def why_not_picked(t: dict, min_score: float, max_dd: float,
     if streak < confirm_scans:
         reasons.append(f"confirmation multi-scans : {streak}/{confirm_scans} "
                        f"(N scans consecutifs requis)")
-    # regime marche (global)
-    try:
-        _, sol_chg = get_sol_market()
-    except Exception:
-        sol_chg = None
-    if sol_chg is not None and sol_chg < sol_skip:
-        reasons.append(f"regime baissier actif (SOL {sol_chg:+.1f}%/24h, "
-                       f"seuil {sol_skip:g}%) — aucun pick pour le moment")
+    # regime marche (global) — desactive si sol_skip est None
+    if sol_skip is not None:
+        try:
+            _, sol_chg = get_sol_market()
+        except Exception:
+            sol_chg = None
+        if sol_chg is not None and sol_chg < sol_skip:
+            reasons.append(f"regime baissier actif (SOL {sol_chg:+.1f}%/24h, "
+                           f"seuil {sol_skip:g}%) — aucun pick pour le moment")
     return reasons
 
 
@@ -1374,7 +1375,7 @@ def build_live_analysis(query: str) -> str:
         max_dd=sc.get("max_ath_drawdown_pct", 60),
         cooldown_h=sc.get("reentry_cooldown_hours", 48),
         confirm_scans=sc.get("confirm_scans", 2),
-        sol_skip=sc.get("sol_drop_skip_pct", -3.0),
+        sol_skip=sc.get("sol_drop_skip_pct"),
     )
     lines.append("")
     if excluded:
@@ -2020,8 +2021,9 @@ def main():
     p.add_argument("--no-require-demand", dest="require_demand", action="store_false",
                    default=sc.get("require_demand", True),
                    help="desactive le filtre de demande (pression achats/momentum)")
-    p.add_argument("--sol-skip", type=float, default=sc.get("sol_drop_skip_pct", -3.0),
-                   help="variation 24h du SOL sous laquelle on ne pick plus (%%)")
+    p.add_argument("--sol-skip", type=float, default=sc.get("sol_drop_skip_pct"),
+                   help="variation 24h du SOL sous laquelle on ne pick plus "
+                        "(%%) — desactive par défaut (none)")
     p.add_argument("--export", default=os.path.join(
         os.path.dirname(CONFIG_PATH), config.get("export_file", "top_tokens.json")))
     p.add_argument("--send", action="store_true", help="envoyer le resultat au bot Telegram")
