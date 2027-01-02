@@ -1327,8 +1327,10 @@ def format_audit_report(audits: list, history: dict = None) -> str:
                 recovered = p["cash_out"] * 100
                 net = recovered - invested
                 cf_pnl = (recovered / invested - 1) * 100
+                nb_tr = len(p.get("buys") or [])
+                tr_txt = f" ({nb_tr}/3 tranches)" if nb_tr < 3 else ""
                 lines.append(
-                    f"   💵 Cash-flow: <b>{invested:.2f}$ engagés</b> → "
+                    f"   💵 Cash-flow{tr_txt}: <b>{invested:.2f}$ engagés</b> → "
                     f"{recovered:.2f}$ encaisses = net <b>{net:+.2f}$</b> "
                     f"({cf_pnl:+.1f}%)")
                 fracs = {"TP1": 0.30, "TP2": 0.40}
