@@ -528,7 +528,7 @@ def new_paper(entry_price: float) -> dict:
             "closed": None, "exit_price": None}
 
 
-def paper_step(rec: dict, price: float):
+def paper_step(rec: dict, price: float, sol_price=None):
     """Avance la position simulee avec un nouveau prix.
 
     Idempotent : les niveaux sont des passages one-shot (limite d'ordre),
@@ -623,7 +623,7 @@ def _replay_snapshots(rec: dict, snapshots: list, sol_price=None) -> bool:
     for _ts, price in snapshots:
         rec["high"] = max(rec.get("high") or entry, price)
         rec["low"] = min(rec.get("low") or entry, price)
-        paper_step(rec, price, sol_price=sol_price)
+        paper_step(rec, price)
         p = rec.get("paper")
         if p and p.get("closed") == "TRAIL" and not rec.get("closed"):
             # sortie suiveuse : le tracker simple ne connait pas ce niveau
@@ -753,7 +753,7 @@ def update_history(history: dict, price_map: dict, sol_price=None):
         rec["last_price"] = price
         rec["high"] = max(rec.get("high") or 0, price)
         rec["low"] = min(rec.get("low") or price, price)
-        paper_step(rec, price, sol_price=sol_price)
+        paper_step(rec, price)
         p = rec.get("paper")
         if p and p.get("closed") == "TRAIL" and not rec.get("closed"):
             _close_rec(rec, "TRAIL", p["exit_price"], sol_price)
@@ -1925,6 +1925,19 @@ def main():
         for a in risk_alerts:
             print(f"   {a}")
 
+    # dedup Telegram : n'envoyer que si quelque chose a change
+    # (nouveaux picks, changement de nombre de positions ouvertes, alertes, regime)
+    fp = json.dumps({
+        "picks": [t.get("mint") for t in picks],
+        "open": sum(1 for r in history.get("recs", []) if not r.get("closed")),
+        "alerts": risk_alerts or [],
+        "regime": regime_note or "",
+    }, sort_keys=True, ensure_ascii=False)
+    prev_fp = state.get("last_msg_fp")
+    skip_msg = bool(args.send) and fp == prev_fp
+    if skip_msg:
+        print("[-] Rien de nouveau depuis le dernier scan — message Telegram omis")
+
     # Audit optionnel de l'historique (flag --history)
     audit_report = None
     if args.history:
@@ -1942,7 +1955,7 @@ def main():
             audit_report = format_audit_compact(audits, history)
             print("\n" + audit_report)
 
-    if args.send:
+    if args.send and not skip_msg:
         msg = build_telegram_message(picks, len(tokens), args.min_score,
                                      changes, history_section, note=regime_note,
                                      risk_alerts=risk_alerts)
@@ -1950,10 +1963,13 @@ def main():
         if pick:
             keyboard = build_pick_keyboard(pick.get("mint"))
         send_telegram(msg, config, keyboard=keyboard)
+        msg_fp = fp
         if audit_report:
             send_telegram(audit_report, config)
+    else:
+        msg_fp = prev_fp
 
-    save_state(ranked, extra={"candidates": streaks})
+    save_state(ranked, extra={"candidates": streaks, "last_msg_fp": msg_fp})
     print(f"[+] Etat sauvegarde : {STATE_PATH}")
 
 
