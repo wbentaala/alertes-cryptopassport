@@ -1151,6 +1151,27 @@ def format_audit_compact(audits: list, history: dict = None) -> str:
     return "\n".join(lines)
 
 
+def cooldown_mints(history: dict, hours: float) -> set:
+    """Mints clotures recemment : cooldown avant toute re-entree.
+
+    Evite de racheter immediatement un token qu'on vient de se faire sortir
+    (couteau qui tombe : le re-pick immédiat apres SL rachete la chute).
+    """
+    if hours <= 0:
+        return set()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    mints = set()
+    for r in history.get("recs", []):
+        if r.get("closed") and r.get("closed_at"):
+            try:
+                ca = datetime.fromisoformat(r["closed_at"])
+            except (ValueError, TypeError):
+                continue
+            if ca >= cutoff:
+                mints.add(r["mint"])
+    return mints
+
+
 def filter_audits_by_crypto(audits: list, query: str):
     """Filtre les audits par symbole (insensible a la casse) ou mint.
 
@@ -1724,6 +1745,9 @@ def main():
                    help="drawdown max vs ATH en %% (ex: 60 = prix >= 40%% de l'ATH)")
     p.add_argument("--confirm-scans", type=int, default=sc.get("confirm_scans", 2),
                    help="scans consecutifs requis avant d'etre pickable")
+    p.add_argument("--reentry-cooldown", type=float,
+                   default=sc.get("reentry_cooldown_hours", 48.0),
+                   help="heures de cooldown avant re-entree sur un token cloture")
     p.add_argument("--no-require-demand", dest="require_demand", action="store_false",
                    default=sc.get("require_demand", True),
                    help="desactive le filtre de demande (pression achats/momentum)")
@@ -1819,6 +1843,9 @@ def main():
     # tokens deja recommandes avec position ouverte -> exclus des nouveaux picks
     history = load_history()
     open_mints = {r["mint"] for r in history.get("recs", []) if not r.get("closed")}
+    # cooldown : cloture recente = pas de re-entree immediate (couteau qui tombe)
+    cooldown = cooldown_mints(history, args.reentry_cooldown)
+    excluded_mints = open_mints | cooldown
 
     sol_price, sol_chg = get_sol_market()
 
@@ -1834,10 +1861,14 @@ def main():
         # pool elargi de candidats -> enrichissement DexScreener -> picks finaux
         funnel = {}
         candidates = selective_picks(tokens, args.min_score, 40,
-                                     exclude_mints=open_mints, max_dd=args.max_dd,
+                                     exclude_mints=excluded_mints, max_dd=args.max_dd,
                                      funnel=funnel)
         if open_mints:
             print(f"[-] {len(open_mints)} token(s) deja recommande(s) exclus des picks")
+        in_cooldown = cooldown - open_mints
+        if in_cooldown:
+            print(f"[-] {len(in_cooldown)} token(s) en cooldown de re-entree "
+                  f"({args.reentry_cooldown:.0f}h apres cloture)")
 
         if candidates:
             dex_data = fetch_dexscreener([t.get("mint") for t in candidates])
