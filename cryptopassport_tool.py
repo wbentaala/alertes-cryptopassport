@@ -1006,6 +1006,23 @@ def format_audit_compact(audits: list, history: dict = None) -> str:
     return "\n".join(lines)
 
 
+def filter_audits_by_crypto(audits: list, query: str):
+    """Filtre les audits par symbole (insensible a la casse) ou mint.
+
+    Retourne (audits_filtres, None) si match, sinon ([], symboles_disponibles).
+    """
+    q = (query or "").strip().lower()
+    if not q:
+        return audits, None
+    matched = [a for a in audits
+               if (a["rec"].get("mint") or "").lower().startswith(q)
+               or (a["rec"].get("symbol") or "").strip().lower() == q]
+    if not matched:
+        syms = sorted({(a["rec"].get("symbol") or "?").strip() for a in audits})
+        return [], syms
+    return matched, None
+
+
 def format_perf_report(history: dict) -> str:
     """Performance reelle du bot : P&L du plan simule sur tout l'historique."""
     recs = history.get("recs", [])
@@ -1499,11 +1516,16 @@ def main():
                    help="auditer l'historique des recommandations (coherence replay)")
     p.add_argument("--history-only", action="store_true",
                    help="audit de l'historique seul (sans scan ni envoi du selectif)")
-    p.add_argument("--history-full", action="store_true",
-                   help="audit detaille bloc par bloc (defaut : compact)")
+    p.add_argument("--history-full", nargs="?", const="ALL", default=None,
+                   metavar="CRYPTO",
+                   help="audit detaille : tout, ou une crypto (--history-full MASK)")
     p.add_argument("--reset-history", action="store_true",
                    help="repart de zero : vide l'historique des recommandations")
     args = p.parse_args()
+
+    # --history-full sans --history/--history-only => mode audit seul implicite
+    if args.history_full and not args.history:
+        args.history_only = True
 
     # Mode reset de l'historique (baseline propre avec le code corrige)
     if args.reset_history:
@@ -1532,8 +1554,18 @@ def main():
                               "Les picks apparaissent apres les premiers scans.", config)
             return
         audits = audit_history(history)
-        report = (format_audit_report(audits, history) if args.history_full
-                  else format_audit_compact(audits, history))
+        if args.history_full:
+            sel, missing = filter_audits_by_crypto(audits, args.history_full)
+            if missing is not None:
+                msg = (f"❌ Aucune recommandation pour '{args.history_full}'.\n"
+                       f"Suivies : {', '.join(missing)}")
+                print(msg)
+                if args.send:
+                    send_telegram(msg, config)
+                return
+            report = format_audit_report(sel, history)
+        else:
+            report = format_audit_compact(audits, history)
         print(report)
         if args.send:
             send_telegram(report, config)
@@ -1721,9 +1753,17 @@ def main():
     audit_report = None
     if args.history:
         audits = audit_history(history, price_map)
-        audit_report = (format_audit_report(audits, history) if args.history_full
-                        else format_audit_compact(audits, history))
-        print("\n" + audit_report)
+        if args.history_full:
+            sel, missing = filter_audits_by_crypto(audits, args.history_full)
+            if missing is not None:
+                print(f"[!] Aucune reco pour '{args.history_full}'. "
+                      f"Suivies : {', '.join(missing)}")
+            else:
+                audit_report = format_audit_report(sel, history)
+                print("\n" + audit_report)
+        else:
+            audit_report = format_audit_compact(audits, history)
+            print("\n" + audit_report)
 
     if args.send:
         msg = build_telegram_message(picks, len(tokens), args.min_score,

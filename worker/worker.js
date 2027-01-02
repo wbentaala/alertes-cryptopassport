@@ -100,10 +100,15 @@ export default {
       await notifyTelegram(env.TELEGRAM_BOT_TOKEN, chatId, ok
         ? "🚀 Scan GitHub Actions lance, rapport dans ~1 minute..."
         : "❌ Erreur au lancement du scan (voir logs Worker)");
-    } else if (AUDIT_COMMANDS.has(text)) {
-      const ok = await triggerGitHub(env, { mode: "audit" });
+    } else if (AUDIT_COMMANDS.has(text) || text.startsWith("audit ")) {
+      // "audit" ou "audit MASK" (crypto specifique)
+      const crypto = text.startsWith("audit ") ? text.slice(6).trim() : "";
+      const mode = crypto ? `audit:${crypto}` : "audit";
+      const ok = await triggerGitHub(env, { mode });
       await notifyTelegram(env.TELEGRAM_BOT_TOKEN, chatId, ok
-        ? "🔍 Audit de l'historique lance, rapport dans ~1 minute..."
+        ? (crypto
+           ? `🔍 Audit detaille de ${crypto.toUpperCase()} lance, rapport dans ~1 minute...`
+           : "🔍 Audit de l'historique lance, rapport dans ~1 minute...")
         : "❌ Erreur au lancement de l'audit (voir logs Worker)");
     } else {
       await notifyTelegram(
