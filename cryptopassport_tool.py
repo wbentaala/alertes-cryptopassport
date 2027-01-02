@@ -6,8 +6,15 @@ import sys
 import time
 import statistics
 import difflib
+import html
 import argparse
 from datetime import datetime, timedelta, timezone
+
+
+def esc(s) -> str:
+    """Echappe le HTML pour Telegram : les symboles/raisons peuvent contenir
+    < & > qui cassent le parse_mode=HTML (message rejette avec 400)."""
+    return html.escape(str(s), quote=False)
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 
@@ -889,7 +896,7 @@ def build_history_section(history: dict) -> str:
                 txt = f" | SL {sl:+.0f}% | Trail {trail_level:+.1f}%"
             else:
                 txt = f" | SL {sl:+.0f}%"
-            lines.append(f"   ⏳ {r['symbol']} : {pnl:+.0f}% depuis l'entree{mae_txt}{txt}")
+            lines.append(f"   ⏳ {esc(r['symbol'])} : {pnl:+.0f}% depuis l'entree{mae_txt}{txt}")
     lines.append("")
     # Positions clôturées - montrer le SL et le résultat
     closed_recs = [r for r in history["recs"] if r.get("closed")][-5:]
@@ -905,15 +912,15 @@ def build_history_section(history: dict) -> str:
             sl_change_txt = f" | SL initial {sl:+.0f}% | Haut {trail_high:+.1f}%"
         if clos == "TRAIL":
             exit_pct = ((r.get("trail_exit_price", sl) / r.get("entry_price", 1) - 1) * 100) if r.get("entry_price") else 0
-            lines.append(f"   🛑 {r['symbol']} clôturé TRAIL : {result:+.1f}%{sl_change_txt} (sortie trail à {exit_pct:+.1f}%)")
+            lines.append(f"   🛑 {esc(r['symbol'])} clôturé TRAIL : {result:+.1f}%{sl_change_txt} (sortie trail à {exit_pct:+.1f}%)")
         elif clos == "SL":
-            lines.append(f"   🛑 {r['symbol']} clôturé SL : {result:+.1f}%{sl_change_txt}")
+            lines.append(f"   🛑 {esc(r['symbol'])} clôturé SL : {result:+.1f}%{sl_change_txt}")
         elif clos == "TP3":
-            lines.append(f"   ✅ {r['symbol']} clôturé TP3 : {result:+.1f}%{sl_change_txt}")
+            lines.append(f"   ✅ {esc(r['symbol'])} clôturé TP3 : {result:+.1f}%{sl_change_txt}")
         elif clos == "TIMEOUT":
-            lines.append(f"   ⏰ {r['symbol']} clôturé TIMEOUT : {result:+.1f}%{sl_change_txt}")
+            lines.append(f"   ⏰ {esc(r['symbol'])} clôturé TIMEOUT : {result:+.1f}%{sl_change_txt}")
         else:
-            lines.append(f"   📋 {r['symbol']} clôturé {clos} : {result:+.1f}%{sl_change_txt}")
+            lines.append(f"   📋 {esc(r['symbol'])} clôturé {clos} : {result:+.1f}%{sl_change_txt}")
     lines.append("")
     lines.append("")
     return "\n".join(lines)
@@ -1115,7 +1122,7 @@ def format_audit_compact(audits: list, history: dict = None) -> str:
     if open_issues:
         lines.append("⚠️ <b>Incoherences (positions ouvertes)</b>")
         for a, iss in open_issues:
-            lines.append(f"   • {a['rec'].get('symbol')} : {iss}")
+            lines.append(f"   • {esc(a['rec'].get('symbol'))} : {esc(iss)}")
         lines.append("   <i>(details : audit complet --history-full)</i>")
         lines.append("")
     if closed_issues:
@@ -1139,7 +1146,7 @@ def format_audit_compact(audits: list, history: dict = None) -> str:
         lines.append(f"❌ <b>Clotures recentes</b> ({len(recent)})")
         for r in recent[:8]:
             ca = (r.get("closed_at") or "?")[:10]
-            lines.append(f"   {r.get('symbol')} — {r['closed']} "
+            lines.append(f"   {esc(r.get('symbol'))} — {r['closed']} "
                          f"{r.get('result_pct', 0):+.1f}% ({ca})")
         if len(recent) > 8:
             lines.append(f"   ... +{len(recent) - 8} plus anciennes")
@@ -1153,8 +1160,8 @@ def format_audit_compact(audits: list, history: dict = None) -> str:
             r = a["rec"]
             warn = " ⚠" if a["issues"] else ""
             pnl = a["pnl_pct"]
-            bits.append(f"{r.get('symbol')} {pnl:+.0f}%{warn}"
-                        if pnl is not None else f"{r.get('symbol')}{warn}")
+            bits.append(f"{esc(r.get('symbol'))} {pnl:+.0f}%{warn}"
+                        if pnl is not None else f"{esc(r.get('symbol'))}{warn}")
         lines.append(f"⏳ <b>Ouvertes</b> ({len(open_audits)}) : "
                      + " · ".join(bits))
         lines.append("")
@@ -1204,9 +1211,9 @@ def build_universe_list() -> str:
         price = t.get("price_now") or t.get("price_usd") or 0
         ath_txt = f" | {(price / ath - 1) * 100:+.0f}% ATH" if ath and price else ""
         lines.append(
-            f"{TIER_EMOJI.get(tier, '⚪')} <b>{t.get('symbol')}</b> — "
-            f"{t['score']:.0f} | {tier}/{t.get('risk_score')} | "
-            f"💧{fmt_usd(liq)} | {t.get('status')}{ath_txt}")
+            f"{TIER_EMOJI.get(tier, '⚪')} <b>{esc(t.get('symbol'))}</b> — "
+            f"{t['score']:.0f} | {esc(tier)}/{t.get('risk_score')} | "
+            f"💧{fmt_usd(liq)} | {esc(t.get('status'))}{ath_txt}")
     lines.append("")
     lines.append("💡 <i>audit &lt;SYMBOL&gt; : analyse détaillée d'un token "
                  "(historique de trades ou live)</i>")
@@ -1373,7 +1380,7 @@ def build_live_analysis(query: str) -> str:
     if excluded:
         lines.append("🚫 <b>POURQUOI PAS RECOMMANDE :</b>")
         for r in excluded:
-            lines.append(f"   • {r}")
+            lines.append(f"   • {esc(r)}")
     else:
         lines.append("✅ <b>Passe tous les filtres actuels</b> — n'etait pas dans "
                      "le top 3 du dernier scan (classement par score)")
@@ -1434,8 +1441,8 @@ def format_perf_report(history: dict) -> str:
 
     best = max(rows, key=lambda x: x[1])
     worst = min(rows, key=lambda x: x[1])
-    lines.append(f"   ⭐ Meilleur: {best[0].get('symbol')} {best[1]:+.1f}% "
-                 f"| 🩸 Pire: {worst[0].get('symbol')} {worst[1]:+.1f}%")
+    lines.append(f"   ⭐ Meilleur: {esc(best[0].get('symbol'))} {best[1]:+.1f}% "
+                 f"| 🩸 Pire: {esc(worst[0].get('symbol'))} {worst[1]:+.1f}%")
 
     buckets = {}
     for r, pnl in rows:
@@ -1465,7 +1472,8 @@ def format_audit_report(audits: list, history: dict = None) -> str:
         status = rec.get("closed") or "OUVERT"
         pnl = a["pnl_pct"]
         lines.append(
-            f"<b>{rec.get('symbol')}</b> — reco le {_fmt_ts(rec['recommended_at'])} "
+            f"<b>{esc(rec.get('symbol'))}</b> — reco le "
+            f"{_fmt_ts(rec['recommended_at'])} "
             f"| entree {fmt_price(rec['entry_price'])} | score {rec.get('score')}"
         )
         lines.append(
@@ -1570,7 +1578,7 @@ def format_audit_report(audits: list, history: dict = None) -> str:
             lines.append(f"   ⚠️ Peu de snapshots ({a['n_snapshots']}) : replay approximatif.")
         if a["issues"]:
             for iss in a["issues"]:
-                lines.append(f"   ⚠️ <b>Incoherence:</b> {iss}")
+                lines.append(f"   ⚠️ <b>Incoherence:</b> {esc(iss)}")
         else:
             lines.append("   ✅ coherent avec ce qui s'est passe")
         # info post-cloture : hors position, mais utile au contexte
@@ -1810,11 +1818,11 @@ def build_justification(t: dict) -> str:
     neg = risk_factors(t)
     lines = ["💬 <b>POURQUOI :</b>"]
     for x in pos[:4]:
-        lines.append(f"   ✅ {x}")
+        lines.append(f"   ✅ {esc(x)}")
     if not pos:
         lines.append("   ✅ score global élevé")
     for x in neg[:2]:
-        lines.append(f"   ⚠️ {x}")
+        lines.append(f"   ⚠️ {esc(x)}")
     return "\n".join(lines)
 
 
@@ -1852,10 +1860,11 @@ def build_token_block(t: dict, rank: int, label: str = None) -> str:
         label = ("🎯 <b>PICK #1 — MEILLEUR CHOIX</b>" if rank == 1
                  else f"🎯 <b>PICK #{rank}</b>")
     lines = [
-        f"{label} {TIER_EMOJI.get(tier, '⚪')} <b>{t.get('symbol')}</b> "
-        f"({t.get('name') or t.get('symbol')})",
-        f"   Score <b>{t['score']}/100</b> | {str(tier).upper()} ({t.get('risk_score')}/100) "
-        f"| {t.get('status')} | 💧 {fmt_usd(liq)} | 👥 {t.get('holders') or 0} "
+        f"{label} {TIER_EMOJI.get(tier, '⚪')} <b>{esc(t.get('symbol'))}</b> "
+        f"({esc(t.get('name') or t.get('symbol'))})",
+        f"   Score <b>{t['score']}/100</b> | {esc(str(tier).upper())} "
+        f"({t.get('risk_score')}/100) "
+        f"| {esc(t.get('status'))} | 💧 {fmt_usd(liq)} | 👥 {t.get('holders') or 0} "
         f"| Top10 {f'{top10:.0f}%' if top10 is not None else 'n/a'} "
         f"| 📈 {potential(t)} | ⚡ {t.get('momentum', 'n/a')}",
     ]
@@ -1875,7 +1884,8 @@ def build_token_block(t: dict, rank: int, label: str = None) -> str:
     lines.append(build_justification(t))
     if t.get("accumulation_reasons"):
         icon = "📈" if (t.get("accumulation") or 0) >= 0 else "📉"
-        lines.append(f"   {icon} " + "; ".join(t["accumulation_reasons"]))
+        lines.append(f"   {icon} "
+                     + "; ".join(esc(r) for r in t["accumulation_reasons"]))
     lines.append(build_trade_plan(t))
     lines.append(f"   🔗 https://dexscreener.com/solana/{t.get('mint')}")
     lines.append("")
@@ -1904,7 +1914,7 @@ def build_telegram_message(picks: list, analyzed: int, min_score: float,
     if risk_alerts:
         lines.append("🚨 <b>ALERTES RISQUE — positions ouvertes</b>")
         for a in risk_alerts:
-            lines.append(f"   {a}")
+            lines.append(f"   {esc(a)}")
         lines.append("")
     if note:
         lines.append(note)
@@ -1914,7 +1924,7 @@ def build_telegram_message(picks: list, analyzed: int, min_score: float,
     if changes:
         lines.append("📊 <b>Vs dernier scan</b>")
         for c in changes[:5]:
-            lines.append(f"   {c}")
+            lines.append(f"   {esc(c)}")
         lines.append("")
 
     if not picks:
@@ -2077,10 +2087,11 @@ def main():
                     if args.send:
                         send_telegram(live, config)
                     return
-                msg = f"❌ Aucune recommandation pour '{args.history_full}'."
+                msg = f"❌ Aucune recommandation pour '{esc(args.history_full)}'."
                 if close:
-                    msg += f"\n💡 Vouliez-vous dire : {', '.join(close)} ?"
-                msg += f"\nSuivies : {', '.join(missing)}"
+                    msg += (f"\n💡 Vouliez-vous dire : "
+                            f"{', '.join(esc(c) for c in close)} ?")
+                msg += f"\nSuivies : {', '.join(esc(m) for m in missing)}"
                 print(msg)
                 if args.send:
                     send_telegram(msg, config)
@@ -2322,9 +2333,10 @@ def main():
         if args.history_full:
             sel, missing, close = filter_audits_by_crypto(audits, args.history_full)
             if missing is not None:
-                close_txt = f" (vouliez-vous dire : {', '.join(close)} ?)" if close else ""
-                print(f"[!] Aucune reco pour '{args.history_full}'{close_txt}. "
-                      f"Suivies : {', '.join(missing)}")
+                close_txt = (f" (vouliez-vous dire : "
+                             f"{', '.join(esc(c) for c in close)} ?)") if close else ""
+                print(f"[!] Aucune reco pour '{esc(args.history_full)}'{close_txt}. "
+                      f"Suivies : {', '.join(esc(m) for m in missing)}")
             else:
                 crypto_history = {"recs": [a["rec"] for a in sel]}
                 audit_report = format_audit_report(sel, crypto_history)
