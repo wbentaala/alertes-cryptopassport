@@ -1265,7 +1265,7 @@ def build_universe_list() -> str:
         lines.append(
             f"{TIER_EMOJI.get(tier, '⚪')} <b>{esc(t.get('symbol'))}</b> — "
             f"{t['score']:.0f} | {esc(tier)}/{t.get('risk_score')} | "
-            f"💧{fmt_usd(liq)} | 👥{holders} | 📅{fmt_age(t.get('_age_days'))}"
+            f"💧{fmt_usd(liq)} | 👥{holders} | 📅{esc(fmt_age(t.get('_age_days')))}"
             f"{bp_txt}{ath_txt}{inact}")
     lines.append("")
     lines.append("💡 <i>audit &lt;SYMBOL&gt; : analyse détaillée (trades + plan "
