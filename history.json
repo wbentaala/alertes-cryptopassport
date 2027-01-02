@@ -65,7 +65,7 @@
       "tp3": 0.00329023127478,
       "sl": 0.0007888999999999999,
       "high": 0.001127,
-      "low": 0.0009675,
+      "low": 0.0009574,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -73,8 +73,8 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 60.19,
-      "last_checked": "2027-01-02T15:24:40.368443+00:00",
-      "last_price": 0.0009814,
+      "last_checked": "2027-01-02T15:30:24.382531+00:00",
+      "last_price": 0.0009574,
       "paper": {
         "entry": 0.001127,
         "buys": [
@@ -218,7 +218,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.91,
-      "last_checked": "2027-01-02T15:24:40.368443+00:00",
+      "last_checked": "2027-01-02T15:30:24.382531+00:00",
       "paper": {
         "entry": 0.00795,
         "buys": [
@@ -257,7 +257,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.91,
-      "last_checked": "2027-01-02T15:24:40.368443+00:00",
+      "last_checked": "2027-01-02T15:30:24.382531+00:00",
       "paper": {
         "entry": 0.003203,
         "buys": [
@@ -657,7 +657,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 59.06,
-      "last_checked": "2027-01-02T15:24:40.368443+00:00",
+      "last_checked": "2027-01-02T15:30:24.382531+00:00",
       "paper": {
         "entry": 0.0002036,
         "buys": [
@@ -697,7 +697,7 @@
       "tp3": 0.00485076267793,
       "sl": 0.0009225999999999999,
       "high": 0.001417,
-      "low": 0.001167,
+      "low": 0.00116,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -705,7 +705,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 58.94,
-      "last_checked": "2027-01-02T15:24:40.368443+00:00",
+      "last_checked": "2027-01-02T15:30:24.382531+00:00",
       "paper": {
         "entry": 0.001318,
         "buys": [
@@ -727,7 +727,7 @@
         "exit_price": null,
         "high": 0.001339
       },
-      "last_price": 0.001167
+      "last_price": 0.00116
     },
     {
       "mint": "J6h9mua2Nszm3ZCUJU1EnSfUZ48yiYxKxcdnHShMxASC",
@@ -909,7 +909,7 @@
       "result_pct": null,
       "result_r": null,
       "sol_at_entry": 59.21,
-      "last_checked": "2027-01-02T15:24:40.368443+00:00",
+      "last_checked": "2027-01-02T15:30:24.382531+00:00",
       "paper": {
         "entry": 3.819e-05,
         "buys": [
