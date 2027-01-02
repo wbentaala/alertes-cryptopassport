@@ -1184,6 +1184,55 @@ def cooldown_mints(history: dict, hours: float) -> set:
     return mints
 
 
+def build_live_analysis(query: str) -> str:
+    """Analyse live d'un token absent de l'historique (donnees du scan courant).
+
+    Retourne le rapport HTML complet (meme rendu qu'un pick) ou None si le
+    token est introuvable.
+    """
+    q = (query or "").strip().lower()
+    if not q:
+        return None
+    tokens = fetch_tokens(limit=500)
+    matches = [t for t in tokens
+               if (t.get("symbol") or "").strip().lower() == q
+               or (t.get("mint") or "").lower().startswith(q)]
+    if not matches:
+        return None
+    # plusieurs tokens avec le meme symbole : on garde le plus liquide
+    t = max(matches, key=lambda x: (x.get("real_liq_usd")
+                                    or x.get("liquidity_usd") or 0))
+
+    # pipeline d'analyse complet (identique aux picks)
+    t["score"] = score_token(t)
+    t["momentum"] = round(momentum_score(t), 3)
+    deployers = fetch_deployers([t.get("deployer")])
+    apply_deployer_check([t], deployers)
+    dex_data = fetch_dexscreener([t.get("mint")])
+    pair = dex_data.get(t.get("mint"))
+    if pair:
+        dex_enrich(t, pair)
+    dp, reasons = dex_penalty(t)
+    t["dex_penalty"] = round(dp, 1)
+    t["dex_reasons"] = reasons
+    if dp:
+        t["score"] = round(max(0.0, min(t["score"] - dp, 100.0)), 2)
+    t["holders_growth"] = holders_growth(t.get("mint"))
+    acc, acc_reasons = accumulation_signal(t)
+    t["accumulation"] = round(acc, 1)
+    t["accumulation_reasons"] = acc_reasons
+    t["score"] = round(max(0.0, min(t["score"] + acc, 100.0)), 2)
+    amp = price_amplitude(t.get("mint"))
+    t["vol_amplitude"] = amp
+    for k, v in tp_levels_from(t.get("price_now") or t.get("price_usd"), amp):
+        t[k.lower()] = v
+
+    lines = ["🔎 <b>ANALYSE LIVE</b> — token pas encore recommande "
+             "(pas d'historique de trade)", ""]
+    lines.append(build_token_block(t, 1, label="🔎 <b>ANALYSE</b>"))
+    return "\n".join(lines)
+
+
 def filter_audits_by_crypto(audits: list, query: str):
     """Filtre les audits par symbole (insensible a la casse) ou mint.
 
@@ -1648,11 +1697,13 @@ def build_trade_plan(t: dict) -> str:
     return "\n".join(lines)
 
 
-def build_token_block(t: dict, rank: int) -> str:
+def build_token_block(t: dict, rank: int, label: str = None) -> str:
     tier = t.get("risk_tier", "unknown")
     liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
     top10 = t.get("top10_pct")
-    label = "🎯 <b>PICK #1 — MEILLEUR CHOIX</b>" if rank == 1 else f"🎯 <b>PICK #{rank}</b>"
+    if label is None:
+        label = ("🎯 <b>PICK #1 — MEILLEUR CHOIX</b>" if rank == 1
+                 else f"🎯 <b>PICK #{rank}</b>")
     lines = [
         f"{label} {TIER_EMOJI.get(tier, '⚪')} <b>{t.get('symbol')}</b> "
         f"({t.get('name') or t.get('symbol')})",
@@ -1862,6 +1913,13 @@ def main():
         if args.history_full:
             sel, missing, close = filter_audits_by_crypto(audits, args.history_full)
             if missing is not None:
+                # pas dans l'historique : analyse live du token si visible
+                live = build_live_analysis(args.history_full)
+                if live:
+                    print(live)
+                    if args.send:
+                        send_telegram(live, config)
+                    return
                 msg = f"❌ Aucune recommandation pour '{args.history_full}'."
                 if close:
                     msg += f"\n💡 Vouliez-vous dire : {', '.join(close)} ?"
