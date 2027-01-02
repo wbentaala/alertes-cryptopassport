@@ -1184,6 +1184,32 @@ def cooldown_mints(history: dict, hours: float) -> set:
     return mints
 
 
+def build_universe_list() -> str:
+    """Liste complete des tokens analysables (tiers clean+caution), par score."""
+    tokens = fetch_tokens(tiers=("clean", "caution"),
+                          statuses=("live", "inactive"), limit=500)
+    for t in tokens:
+        t["score"] = score_token(t)
+    tokens.sort(key=lambda t: t["score"], reverse=True)
+
+    lines = [f"📋 <b>UNIVERS CRYPTOPASSPORT</b> — {len(tokens)} tokens "
+             f"analysables (clean + caution)", ""]
+    for t in tokens:
+        tier = t.get("risk_tier", "?")
+        liq = t.get("real_liq_usd") or t.get("liquidity_usd") or 0
+        ath = t.get("ath_price")
+        price = t.get("price_now") or t.get("price_usd") or 0
+        ath_txt = f" | {(price / ath - 1) * 100:+.0f}% ATH" if ath and price else ""
+        lines.append(
+            f"{TIER_EMOJI.get(tier, '⚪')} <b>{t.get('symbol')}</b> — "
+            f"{t['score']:.0f} | {tier}/{t.get('risk_score')} | "
+            f"💧{fmt_usd(liq)} | {t.get('status')}{ath_txt}")
+    lines.append("")
+    lines.append("💡 <i>audit &lt;SYMBOL&gt; : analyse détaillée d'un token "
+                 "(historique de trades ou live)</i>")
+    return "\n".join(lines)
+
+
 def build_live_analysis(query: str) -> str:
     """Analyse live d'un token absent de l'historique (donnees du scan courant).
 
@@ -1875,6 +1901,8 @@ def main():
     p.add_argument("--history-full", nargs="?", const="ALL", default=None,
                    metavar="CRYPTO",
                    help="audit detaille : tout, ou une crypto (--history-full MASK)")
+    p.add_argument("--list", action="store_true",
+                   help="liste des tokens analysables (univers CryptoPassport)")
     p.add_argument("--reset-history", action="store_true",
                    help="repart de zero : vide l'historique des recommandations")
     args = p.parse_args()
@@ -1882,6 +1910,14 @@ def main():
     # --history-full sans --history/--history-only => mode audit seul implicite
     if args.history_full and not args.history:
         args.history_only = True
+
+    # Mode liste : univers complet des tokens analysables
+    if args.list:
+        report = build_universe_list()
+        print(report)
+        if args.send:
+            send_telegram(report, config)
+        return
 
     # Mode reset de l'historique (baseline propre avec le code corrige)
     if args.reset_history:

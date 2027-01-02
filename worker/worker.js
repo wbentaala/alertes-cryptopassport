@@ -22,6 +22,7 @@
 
 const COMMANDS = new Set(["go", "/go", "scan", "/scan", "start"]);
 const AUDIT_COMMANDS = new Set(["audit", "/audit", "histo", "/histo", "verif", "/verif"]);
+const LIST_COMMANDS = new Set(["liste", "/liste", "list", "/list", "cryptos", "/cryptos", "universe"]);
 
 // Heures de Paris ou scanner (toutes les 2h de 8h a 24h ; 24h = 0h du jour suivant)
 const SCAN_HOURS_PARIS = new Set([0, 8, 10, 12, 14, 16, 18, 20, 22]);
@@ -110,10 +111,18 @@ export default {
            ? `🔍 Audit detaille de ${crypto.toUpperCase()} lance, rapport dans ~1 minute...`
            : "🔍 Audit de l'historique lance, rapport dans ~1 minute...")
         : "❌ Erreur au lancement de l'audit (voir logs Worker)");
+    } else if (LIST_COMMANDS.has(text)) {
+      const ok = await triggerGitHub(env, { mode: "list" });
+      await notifyTelegram(env.TELEGRAM_BOT_TOKEN, chatId, ok
+        ? "📋 Liste des cryptos en cours, rapport dans ~1 minute..."
+        : "❌ Erreur au lancement de la liste (voir logs Worker)");
     } else {
       await notifyTelegram(
         env.TELEGRAM_BOT_TOKEN, chatId,
-        "Commandes :\n• go — lancer un scan\n• audit — verifier l'historique des reco"
+        "Commandes :\n• go — lancer un scan\n"
+        + "• audit — verifier l'historique des recos\n"
+        + "• audit <CRYPTO> — audit/analyse d'un token\n"
+        + "• liste — voir tous les cryptos analysables"
       );
     }
 
