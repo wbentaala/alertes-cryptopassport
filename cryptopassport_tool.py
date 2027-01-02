@@ -187,6 +187,56 @@ def dex_enrich(t: dict, pair: dict):
     }
 
 
+def accumulation_signal(t: dict):
+    """Signaux d'accumulation/distribution : holders, volume, transactions.
+
+    - Croissance holders 24h : +3% ou plus = accumulation (+4..+8 pts),
+      -2% ou moins = distribution (-4..-8)
+    - Acceleration volume : rythme 6h vs rythme journalier (x1.5 = +4, x0.5 = -4)
+    - Acceleration transactions : meme logique (+3/-3)
+    Retourne (ajustement -10..+10, raisons).
+    """
+    d = t.get("dex") or {}
+    reasons = []
+    adj = 0.0
+
+    hg = t.get("holders_growth")
+    if hg is not None:
+        if hg >= 0.03:
+            pts = min(4 + (hg - 0.03) / 0.05 * 4, 8)
+            adj += pts
+            reasons.append(f"holders +{hg * 100:.1f}%/24h (accumulation)")
+        elif hg <= -0.02:
+            pts = min(4 + (-hg - 0.02) / 0.05 * 4, 8)
+            adj -= pts
+            reasons.append(f"holders {hg * 100:.1f}%/24h (distribution)")
+
+    vol6, vol24 = d.get("vol_h6") or 0, d.get("vol_h24") or 0
+    if vol24 > 0 and vol6:
+        accel = (vol6 * 4) / vol24
+        t["vol_acceleration"] = round(accel, 2)
+        if accel >= 1.5:
+            adj += 4
+            reasons.append(f"volume x{accel:.1f} en acceleration")
+        elif accel <= 0.5:
+            adj -= 4
+            reasons.append(f"volume en decroissance (x{accel:.1f})")
+
+    t1 = (d.get("buys_h1") or 0) + (d.get("sells_h1") or 0)
+    t24 = (d.get("buys_h24") or 0) + (d.get("sells_h24") or 0)
+    if t24 >= 20 and t1:
+        tacc = (t1 * 24) / t24
+        t["txn_acceleration"] = round(tacc, 2)
+        if tacc >= 1.5:
+            adj += 3
+            reasons.append(f"transactions x{tacc:.1f}")
+        elif tacc <= 0.5:
+            adj -= 3
+            reasons.append(f"transactions en chute (x{tacc:.1f})")
+
+    return max(-10.0, min(10.0, adj)), reasons
+
+
 def dex_penalty(t: dict):
     """Penalite (0..12) + raisons, basee sur les criteres DexScreener."""
     d = t.get("dex")
@@ -616,6 +666,10 @@ def entry_snapshot(pick: dict) -> dict:
         "turnover": round(d["vol_h24"] / liq, 3) if liq and d.get("vol_h24") else None,
         "age_days": d.get("age_days"),
         "vol_amplitude": pick.get("vol_amplitude"),
+        "holders_growth": pick.get("holders_growth"),
+        "accumulation": pick.get("accumulation"),
+        "vol_acceleration": pick.get("vol_acceleration"),
+        "txn_acceleration": pick.get("txn_acceleration"),
         "pump_penalty": pick.get("pump_penalty"),
         "dump_penalty": pick.get("dump_penalty"),
         "ath_penalty": pick.get("ath_penalty"),
@@ -1233,6 +1287,31 @@ def price_amplitude(mint: str, hours: int = 24):
     return (hi - lo) / mean
 
 
+def holders_growth(mint: str, hours: int = 24):
+    """Croissance des holders sur la fenetre (fraction), depuis les snapshots.
+
+    Ex: 0.03 = +3% de holders en 24h (accumulation). None si pas assez de donnees.
+    """
+    now = datetime.now(timezone.utc)
+    params = {
+        "select": "ts,holders",
+        "mint": f"eq.{mint}",
+        "ts": f"gte.{(now - timedelta(hours=hours)).isoformat()}",
+        "order": "ts.asc",
+        "limit": 1000,
+    }
+    try:
+        r = requests.get(f"{SUPABASE_URL}/token_snapshots", params=params,
+                         headers=HEADERS, timeout=30)
+        r.raise_for_status()
+        vals = [s["holders"] for s in r.json() if s.get("holders")]
+        if len(vals) < 5 or vals[0] <= 0:
+            return None
+        return (vals[-1] - vals[0]) / vals[0]
+    except requests.RequestException:
+        return None
+
+
 def tp_levels_from(price: float, amplitude=None):
     """TP adaptes a la volatilite du token, avec bornes de securite.
 
@@ -1446,6 +1525,9 @@ def build_token_block(t: dict, rank: int) -> str:
         dex_txt += f"achats {bp:.0f}% (24h)" if bp is not None else ""
         lines.append(dex_txt)
     lines.append(build_justification(t))
+    if t.get("accumulation_reasons"):
+        icon = "📈" if (t.get("accumulation") or 0) >= 0 else "📉"
+        lines.append(f"   {icon} " + "; ".join(t["accumulation_reasons"]))
     lines.append(build_trade_plan(t))
     lines.append(f"   🔗 https://dexscreener.com/solana/{t.get('mint')}")
     lines.append("")
@@ -1756,6 +1838,17 @@ def main():
 
     picks = [t for t in candidates
              if streaks.get(t.get("mint"), {}).get("count", 0) >= args.confirm_scans]
+
+    # signaux d'accumulation : croissance holders + acceleration volume/txns
+    for t in picks:
+        t["holders_growth"] = holders_growth(t.get("mint"))
+        acc, acc_reasons = accumulation_signal(t)
+        t["accumulation"] = round(acc, 1)
+        t["accumulation_reasons"] = acc_reasons
+        if acc:
+            t["score"] = round(max(0.0, min(t["score"] + acc, 100.0)), 2)
+    picks = sorted(picks, key=lambda t: t["score"], reverse=True)
+
     funnel["after_confirmation"] = len(picks)
     picks = picks[:args.top]
 
