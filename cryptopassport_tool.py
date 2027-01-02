@@ -1194,6 +1194,116 @@ def cooldown_mints(history: dict, hours: float) -> set:
     return mints
 
 
+# (clé entry_dex, libellé, multiplicateur, type de format)
+AUTOPSY_FEATURES = [
+    ("buy_pressure", "🛒 pression achat", 100, "pct"),
+    ("score", "⭐ score bot", 1, "int"),
+    ("risk_score", "⚠️ risque site (bas=bon)", 1, "int"),
+    ("ch_h1", "📈 mom. h1", 1, "spct"),
+    ("ch_h6", "📈 mom. h6", 1, "spct"),
+    ("ch_h24", "📈 mom. h24", 1, "spct"),
+    ("age_days", "📅 âge", 1, "days"),
+    ("vol_amplitude", "🌊 volatilité 24h", 100, "pct"),
+    ("ath_drawdown_pct", "📉 drawdown ATH", 1, "spct"),
+    ("turnover", "🔄 turnover vol/liq", 1, "num"),
+    ("holders_growth", "👥 croiss. holders", 100, "spct"),
+    ("accumulation", "⚡ accumulation", 1, "snum"),
+    ("liq", "💧 liquidité", 1, "usd"),
+    ("holders", "👥 holders", 1, "int"),
+    ("top10_pct", "🏦 top10%", 1, "pct"),
+]
+
+
+def _fmt_autopsy(val, kind):
+    if kind == "pct":
+        return f"{val:.0f}%"
+    if kind == "spct":
+        return f"{val:+.0f}%"
+    if kind == "int":
+        return f"{val:.0f}"
+    if kind == "usd":
+        return fmt_usd(val)
+    if kind == "days":
+        return f"{val:.0f}j" if val >= 1 else f"{val * 24:.0f}h"
+    if kind == "snum":
+        return f"{val:+.1f}"
+    return f"{val:.1f}"
+
+
+def _autopsy_winrate(recs, key, threshold, above, mult=1):
+    """Taux de réussite du groupe au-dessus (above=True) ou en dessous du seuil."""
+    grp = [r for r in recs if r.get("entry_dex", {}).get(key) is not None
+           and ((r["entry_dex"][key] * mult >= threshold) if above
+                else (r["entry_dex"][key] * mult < threshold))]
+    if not grp:
+        return None, 0
+    wr = 100 * sum(1 for r in grp if (r.get("result_pct") or 0) > 0) / len(grp)
+    return wr, len(grp)
+
+
+def run_autopsy(history=None) -> str:
+    """Autopsie : compare les critères d'entrée (entry_dex) des trades
+    gagnants vs perdants pour identifier ce qui prédit la réussite."""
+    history = history or load_history()
+    recs = [r for r in history.get("recs", [])
+            if r.get("closed") and r.get("entry_dex")
+            and r.get("result_pct") is not None]
+    if len(recs) < 5:
+        return (f"🔬 Autopsie : {len(recs)} trade(s) clôturé(s) avec données "
+                f"d'entrée — il en faut au moins 5 pour être significatif.")
+
+    winners = [r for r in recs if (r.get("result_pct") or 0) > 0]
+    losers = [r for r in recs if (r.get("result_pct") or 0) <= 0]
+    n = len(recs)
+    win_rate = 100 * len(winners) / n
+
+    lines = ["🔬 <b>AUTOPSIE DES TRADES</b> — entrée des gagnants vs perdants", ""]
+    lines.append(f"   {n} clôturés | {len(winners)} gagnants ({win_rate:.0f}%) "
+                 f"| {len(losers)} perdants")
+    if n < 20:
+        lines.append("   <i>⚠️ échantillon faible — résultats indicatifs</i>")
+    lines.append("")
+
+    # médianes gagnants vs perdants, triées par pouvoir discriminant
+    rows = []
+    for key, label, mult, kind in AUTOPSY_FEATURES:
+        wv = [r["entry_dex"][key] * mult for r in winners
+              if r["entry_dex"].get(key) is not None]
+        lv = [r["entry_dex"][key] * mult for r in losers
+              if r["entry_dex"].get(key) is not None]
+        if len(wv) < 2 or len(lv) < 2:
+            continue
+        w_med, l_med = statistics.median(wv), statistics.median(lv)
+        base = max(abs(w_med), abs(l_med), 1e-9)
+        rows.append((label, w_med, l_med, kind, abs(w_med - l_med) / base))
+    rows.sort(key=lambda x: x[4], reverse=True)
+
+    lines.append("<b>Médiane gagnants vs perdants</b> (écart le plus discriminant d'abord) :")
+    for label, w, l, kind, diff in rows:
+        mark = "  ◀" if diff > 0.25 else ""
+        lines.append(f"   {label} : {_fmt_autopsy(w, kind)} vs "
+                     f"{_fmt_autopsy(l, kind)}{mark}")
+    lines.append("")
+
+    # analyse de seuils sur les critères clés
+    lines.append("<b>Taux de réussite par seuil</b> :")
+    for key, label, threshold, above, desc in [
+        ("buy_pressure", "🛒 pression achat", 0.45, True, "≥ 45%"),
+        ("score", "⭐ score bot", 75, True, "≥ 75"),
+        ("age_days", "📅 âge", 7, False, "≤ 7 jours"),
+        ("ath_drawdown_pct", "📉 drawdown ATH", -40, True, "≥ -40%"),
+    ]:
+        wr_a, n_a = _autopsy_winrate(recs, key, threshold, above)
+        wr_b, n_b = _autopsy_winrate(recs, key, threshold, not above)
+        if wr_a is not None and wr_b is not None and n_a and n_b:
+            lines.append(f"   {label} {desc} : {wr_a:.0f}% ({n_a}) "
+                         f"vs {wr_b:.0f}% ({n_b}) ailleurs")
+    lines.append("")
+    lines.append("<i>L'autopsie identifie ce qui prédit réellement la réussite "
+                 "pour calibrer les filtres.</i>")
+    return "\n".join(lines)
+
+
 def fmt_age(days):
     """Formate un age en jours en version compacte (3j, 2m, 1a)."""
     if days is None:
@@ -2090,6 +2200,8 @@ def main():
                    help="audit detaille : tout, ou une crypto (--history-full MASK)")
     p.add_argument("--list", action="store_true",
                    help="liste des tokens analysables (univers CryptoPassport)")
+    p.add_argument("--autopsy", action="store_true",
+                   help="autopsie : critères d'entrée gagnants vs perdants")
     p.add_argument("--reset-history", action="store_true",
                    help="repart de zero : vide l'historique des recommandations")
     args = p.parse_args()
@@ -2101,6 +2213,14 @@ def main():
     # Mode liste : univers complet des tokens analysables
     if args.list:
         report = build_universe_list()
+        print(report)
+        if args.send:
+            send_telegram(report, config)
+        return
+
+    # Mode autopsie : critères d'entrée gagnants vs perdants
+    if args.autopsy:
+        report = run_autopsy()
         print(report)
         if args.send:
             send_telegram(report, config)

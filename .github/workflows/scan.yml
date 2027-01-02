@@ -68,6 +68,8 @@ jobs:
             python cryptopassport_tool.py $ARGS
           elif [ "$MODE" = "list" ]; then
             python cryptopassport_tool.py --list --send
+          elif [ "$MODE" = "autopsy" ]; then
+            python cryptopassport_tool.py --autopsy --send
           else
             python cryptopassport_tool.py --send --top "${{ inputs.top_n || '3' }}"
           fi
