@@ -571,6 +571,7 @@ def paper_step(rec: dict, price: float, sol_price=None):
         if p["sells"] and TRAIL_PCT:
             # le stop suit le plus haut : ne descend jamais sous le SL initial
             trail = max(rec["sl"], p["high"] * (1 - TRAIL_PCT / 100))
+            rec["trail_level"] = trail  # save for display
             if price <= trail:
                 p["cash_out"] += p["units"] * trail
                 p["units"] = 0.0
@@ -578,6 +579,7 @@ def paper_step(rec: dict, price: float, sol_price=None):
                 p["exit_price"] = trail
                 return
         elif price <= rec["sl"]:
+            rec["sl_exit_price"] = rec["sl"]  # save for display
             p["cash_out"] += p["units"] * rec["sl"]
             p["units"] = 0.0
             p["closed"] = "SL"
@@ -756,6 +758,9 @@ def update_history(history: dict, price_map: dict, sol_price=None):
         paper_step(rec, price)
         p = rec.get("paper")
         if p and p.get("closed") == "TRAIL" and not rec.get("closed"):
+            # Stocke les infos de la clôture TRAIL pour l'affichage
+            rec["trail_exit_price"] = p["exit_price"]
+            rec["trail_high"] = p["high"]
             _close_rec(rec, "TRAIL", p["exit_price"], sol_price)
 
         if rec.get("tp1") and price >= rec["tp1"]:
@@ -866,7 +871,39 @@ def build_history_section(history: dict) -> str:
             mae_txt = ""
             if mae:
                 mae_txt = f" | creux max {((mae / r['entry_price']) - 1) * 100:+.0f}%"
-            lines.append(f"   ⏳ {r['symbol']} : {pnl:+.0f}% depuis l'entree{mae_txt}")
+            # Infos trailing stop pour les positions ouvertes
+            sl = r.get("sl", 0)
+            trail_level = r.get("trail_level", None)
+            if trail_level is not None:
+                txt = f" | SL {sl:+.0f}% | Trail {trail_level:+.1f}%"
+            else:
+                txt = f" | SL {sl:+.0f}%"
+            lines.append(f"   ⏳ {r['symbol']} : {pnl:+.0f}% depuis l'entree{mae_txt}{txt}")
+    lines.append("")
+    # Positions clôturées - montrer le SL et le résultat
+    closed_recs = [r for r in history["recs"] if r.get("closed")][-5:]
+    for r in closed_recs:
+        clos = r.get("closed", "?")
+        sl = r.get("sl", 0)
+        result = r.get("result_pct", 0)
+        # Vérifier si SL a été modifié après TP
+        trail_high = r.get("trail_high", None)
+        sl_change_txt = ""
+        if trail_high is not None:
+            # SL initial vs haut réalisé
+            sl_change_txt = f" | SL initial {sl:+.0f}% | Haut {trail_high:+.1f}%"
+        if clos == "TRAIL":
+            exit_pct = ((r.get("trail_exit_price", sl) / r.get("entry_price", 1) - 1) * 100) if r.get("entry_price") else 0
+            lines.append(f"   🛑 {r['symbol']} clôturé TRAIL : {result:+.1f}%{sl_change_txt} (sortie trail à {exit_pct:+.1f}%)")
+        elif clos == "SL":
+            lines.append(f"   🛑 {r['symbol']} clôturé SL : {result:+.1f}%{sl_change_txt}")
+        elif clos == "TP3":
+            lines.append(f"   ✅ {r['symbol']} clôturé TP3 : {result:+.1f}%{sl_change_txt}")
+        elif clos == "TIMEOUT":
+            lines.append(f"   ⏰ {r['symbol']} clôturé TIMEOUT : {result:+.1f}%{sl_change_txt}")
+        else:
+            lines.append(f"   📋 {r['symbol']} clôturé {clos} : {result:+.1f}%{sl_change_txt}")
+    lines.append("")
     lines.append("")
     return "\n".join(lines)
 
