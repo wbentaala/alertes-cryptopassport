@@ -564,7 +564,8 @@ def paper_step(rec: dict, price: float, sol_price=None):
                 sold = p["units"] * frac
                 p["units"] -= sold
                 p["cash_out"] += sold * level
-                p["sells"].append({"label": label, "price": level})
+                p["sells"].append({"label": label, "price": level,
+                                   "cash": sold * level})
 
     # 3) stop : fixe avant TP1, suiveur apres (verrouille les gains)
     if p["units"] > 0:
@@ -574,6 +575,8 @@ def paper_step(rec: dict, price: float, sol_price=None):
             rec["trail_level"] = trail  # save for display
             if price <= trail:
                 p["cash_out"] += p["units"] * trail
+                p["sells"].append({"label": "TRAIL", "price": trail,
+                                   "cash": p["units"] * trail})
                 p["units"] = 0.0
                 p["closed"] = "TRAIL"
                 p["exit_price"] = trail
@@ -581,6 +584,8 @@ def paper_step(rec: dict, price: float, sol_price=None):
         elif price <= rec["sl"]:
             rec["sl_exit_price"] = rec["sl"]  # save for display
             p["cash_out"] += p["units"] * rec["sl"]
+            p["sells"].append({"label": "SL", "price": rec["sl"],
+                               "cash": p["units"] * rec["sl"]})
             p["units"] = 0.0
             p["closed"] = "SL"
             p["exit_price"] = rec["sl"]
@@ -590,6 +595,7 @@ def paper_step(rec: dict, price: float, sol_price=None):
     tp3 = rec.get("tp3")
     if tp3 and p["units"] > 0 and price >= tp3:
         p["cash_out"] += p["units"] * tp3
+        p["sells"].append({"label": "TP3", "price": tp3, "cash": p["units"] * tp3})
         p["units"] = 0.0
         p["closed"] = "EXIT"
         p["exit_price"] = tp3
@@ -602,6 +608,8 @@ def paper_close_at(rec: dict, price: float, label: str = "TIMEOUT"):
         return
     if p["units"] > 0:
         p["cash_out"] += p["units"] * price
+        p["sells"].append({"label": label, "price": price,
+                           "cash": p["units"] * price})
         p["units"] = 0.0
     p["closed"] = label
     p["exit_price"] = price
@@ -1313,6 +1321,38 @@ def format_audit_report(audits: list, history: dict = None) -> str:
                 f"   💰 Plan simulé: {len(p.get('buys') or [])}/3 tranches{avg_txt} "
                 f"| P&L: <b>{pnl:+.1f}%</b>{state_txt}"
             )
+            # cash-flow : engage, encaisse par vente, net final
+            if p.get("cash_in"):
+                invested = p["cash_in"] * 100
+                recovered = p["cash_out"] * 100
+                net = recovered - invested
+                cf_pnl = (recovered / invested - 1) * 100
+                lines.append(
+                    f"   💵 Cash-flow: <b>{invested:.2f}$ engagés</b> → "
+                    f"{recovered:.2f}$ encaisses = net <b>{net:+.2f}$</b> "
+                    f"({cf_pnl:+.1f}%)")
+                fracs = {"TP1": 0.30, "TP2": 0.40}
+                units = p.get("units_bought") or 0
+                details = []
+                has_exit = any(s["label"] in ("SL", "TRAIL", "TP3", "TIMEOUT")
+                               for s in p.get("sells", []))
+                for s in p.get("sells", []):
+                    amt = s.get("cash")
+                    est = ""
+                    if amt is None and units:
+                        frac = fracs.get(s["label"], 1.0)
+                        sold = units * frac
+                        amt = sold * s["price"]
+                        units -= sold
+                        est = "≈"
+                    if amt:
+                        details.append(f"{s['label']} {est}{amt * 100:.2f}$")
+                # sortie finale des recos anciennes (non enregistree dans sells)
+                if p.get("exit_price") and units > 0 and not has_exit:
+                    lbl = p.get("closed") or "Exit"
+                    details.append(f"{lbl} ≈{units * p['exit_price'] * 100:.2f}$")
+                if details:
+                    lines.append("      " + " | ".join(details))
             if p.get("closed") == "TRAIL" and p.get("exit_price"):
                 exit_p = p["exit_price"]
                 hi = a["true_high"]
