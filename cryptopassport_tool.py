@@ -595,6 +595,7 @@ def entry_snapshot(pick: dict) -> dict:
         "vol_h24": d.get("vol_h24"),
         "turnover": round(d["vol_h24"] / liq, 3) if liq and d.get("vol_h24") else None,
         "age_days": d.get("age_days"),
+        "vol_amplitude": pick.get("vol_amplitude"),
         "pump_penalty": pick.get("pump_penalty"),
         "dump_penalty": pick.get("dump_penalty"),
         "ath_penalty": pick.get("ath_penalty"),
@@ -617,7 +618,11 @@ def record_recommendation(history: dict, picks, sol_price=None):
         price = pick.get("price_now") or pick.get("price_usd")
         if not price:
             continue
-        tps = dict(tp_levels(pick))
+        # TP calcules en amont (calibres sur la volatilite) si presents
+        if pick.get("tp1"):
+            tps = {"TP1": pick["tp1"], "TP2": pick["tp2"], "TP3": pick["tp3"]}
+        else:
+            tps = dict(tp_levels(pick))
         rec = {
             "mint": mint,
             "symbol": pick.get("symbol"),
@@ -637,6 +642,7 @@ def record_recommendation(history: dict, picks, sol_price=None):
             "sol_at_entry": sol_price,
             "last_checked": datetime.now(timezone.utc).isoformat(),
             "paper": new_paper(price),
+            "vol_amplitude": pick.get("vol_amplitude"),
             "entry_dex": entry_snapshot(pick),
         }
         rec["entry_dex"]["sol_price"] = sol_price
@@ -1182,17 +1188,51 @@ def fmt_price(v) -> str:
     return s + "$"
 
 
-def tp_levels(t: dict) -> list:
-    """Take profits realistes et croissants (calibre backtest + groupe de ref).
+def price_amplitude(mint: str, hours: int = 24):
+    """Volatilite recente : (max-min)/moyenne des prix sur les dernieres 24h.
 
-    Ancienne echelle (+50%/ATH/2xATH) : 1 seul TP3 atteint en 41 trades.
-    Nouvelle echelle +18/+38/+80 : atteignable, validee par backtest grille.
+    Source : token_snapshots du site (retention ~2 jours). None si pas
+    assez de donnees.
     """
+    now = datetime.now(timezone.utc)
+    snaps = fetch_snapshots_since(mint, (now - timedelta(hours=hours)).isoformat())
+    prices = [p for _ts, p in snaps if p]
+    if len(prices) < 10:
+        return None
+    hi, lo = max(prices), min(prices)
+    mean = sum(prices) / len(prices)
+    if mean <= 0:
+        return None
+    return (hi - lo) / mean
+
+
+def tp_levels_from(price: float, amplitude=None):
+    """TP adaptes a la volatilite du token, avec bornes de securite.
+
+    amplitude = (max-min)/moyenne sur 24h. TP1 = 0.5x amplitude,
+    TP2 = 1x, TP3 = 2x — bornes pour eviter les extremes.
+    Fallback : echelle fixe +18/+38/+80 si amplitude inconnue.
+    """
+    if not price:
+        return []
+    if not amplitude or amplitude <= 0:
+        return [(f"TP{i + 1}", round(price * f, 14))
+                for i, f in enumerate(TP_LADDER)]
+    f1 = min(max(0.5 * amplitude, 0.10), 0.40)
+    f2 = min(max(1.0 * amplitude, 0.20), 0.80)
+    f3 = min(max(2.0 * amplitude, 0.40), 2.00)
+    f2 = max(f2, f1 * 1.3)   # garder l'ordre croissant
+    f3 = max(f3, f2 * 1.6)
+    return [(f"TP{i + 1}", round(price * (1 + f), 14))
+            for i, f in enumerate((f1, f2, f3))]
+
+
+def tp_levels(t: dict) -> list:
+    """Take profits du token (volatilite si connue, sinon echelle fixe)."""
     price = t.get("price_now") or t.get("price_usd")
     if not price:
         return []
-    return [(f"TP{i + 1}", round(price * f, 14))
-            for i, f in enumerate(TP_LADDER)]
+    return tp_levels_from(price, t.get("vol_amplitude"))
 
 
 def selective_picks(tokens: list, min_score: float, n: int,
@@ -1333,9 +1373,12 @@ def build_trade_plan(t: dict) -> str:
         return ""
     sells = [30, 40, 30]
     levels = tp_levels(t)
+    amp = t.get("vol_amplitude")
     lines = ["📋 <b>PLAN :</b>",
              f"   🟢 Achat 50% {fmt_price(price)} | 30% {fmt_price(price * 0.94)} (-6%) "
              f"| 20% {fmt_price(price * 0.88)} (-12%)"]
+    if amp:
+        lines.append(f"   📊 Volatilité 24h : {amp * 100:.0f}% — TPs calibrés dessus")
     for idx, (label, target) in enumerate(levels):
         pct = (target / price - 1) * 100
         last = idx == len(levels) - 1
@@ -1684,6 +1727,16 @@ def main():
              if streaks.get(t.get("mint"), {}).get("count", 0) >= args.confirm_scans]
     funnel["after_confirmation"] = len(picks)
     picks = picks[:args.top]
+
+    # TP calibres sur la volatilite reelle de chaque pick (amplitude 24h)
+    for t in picks:
+        amp = price_amplitude(t.get("mint"))
+        t["vol_amplitude"] = amp
+        for k, v in tp_levels_from(t.get("price_now") or t.get("price_usd"), amp):
+            t[k.lower()] = v
+        if amp:
+            print(f"[i] {t.get('symbol')} : volatilite 24h {amp * 100:.0f}% "
+                  f"-> TP calibres sur cette amplitude")
 
     # entonnoir du pipeline : ou meurent les candidats
     if funnel:
