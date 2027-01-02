@@ -457,8 +457,12 @@ def _close_rec(rec: dict, status: str, exit_price: float, sol_price=None):
 
 # --- Paper trading : simulation de la position reelle (plan suivi a la lettre) ---
 
+# Calibre par backtest grille (backtest_sl.py/backtest_tp.py) + signaux d'un
+# groupe de reference (TP touches a +9/+14/+17/+33/+43%) :
+SL_PCT = 20.0                                   # stop loss -20%
+TP_LADDER = (1.18, 1.38, 1.80)                  # TP1 +18%, TP2 +38%, TP3 +80%
 # (fraction du capital, facteur de prix vs entree) — achats par tranches
-BUY_PLAN = [(0.50, 1.00), (0.30, 0.90), (0.20, 0.80)]
+BUY_PLAN = [(0.50, 1.00), (0.30, 0.94), (0.20, 0.88)]
 # ventes partielles : fraction des unites courantes ; TP3/SL/timeout = solde
 SELL_PLAN = [("TP1", 0.30), ("TP2", 0.40)]
 
@@ -623,7 +627,7 @@ def record_recommendation(history: dict, picks, sol_price=None):
             "tp1": tps.get("TP1"),
             "tp2": tps.get("TP2"),
             "tp3": tps.get("TP3"),
-            "sl": price * 0.7,
+            "sl": price * (1 - SL_PCT / 100),
             "high": price,
             "low": price,
             "tp1_hit": False, "tp2_hit": False, "tp3_hit": False,
@@ -1179,20 +1183,16 @@ def fmt_price(v) -> str:
 
 
 def tp_levels(t: dict) -> list:
-    """Take profits tries et croissants : +50%, retest ATH, 2x ATH."""
+    """Take profits realistes et croissants (calibre backtest + groupe de ref).
+
+    Ancienne echelle (+50%/ATH/2xATH) : 1 seul TP3 atteint en 41 trades.
+    Nouvelle echelle +18/+38/+80 : atteignable, validee par backtest grille.
+    """
     price = t.get("price_now") or t.get("price_usd")
-    ath = t.get("ath_price")
     if not price:
         return []
-    targets = {round(price * 1.5, 14)}            # +50%
-    if ath and ath > price:
-        targets.add(round(ath, 14))               # retest ATH
-        targets.add(round(ath * 2, 14))           # 2x ATH
-    if len(targets) < 3:
-        targets.add(round(price * 2, 14))
-        targets.add(round(price * 3, 14))
-    ordered = sorted(targets)[:3]
-    return [(f"TP{i + 1}", v) for i, v in enumerate(ordered)]
+    return [(f"TP{i + 1}", round(price * f, 14))
+            for i, f in enumerate(TP_LADDER)]
 
 
 def selective_picks(tokens: list, min_score: float, n: int,
@@ -1331,20 +1331,18 @@ def build_trade_plan(t: dict) -> str:
     price = t.get("price_now") or t.get("price_usd")
     if not price:
         return ""
-    ath = t.get("ath_price")
     sells = [30, 40, 30]
     levels = tp_levels(t)
     lines = ["📋 <b>PLAN :</b>",
-             f"   🟢 Achat 50% {fmt_price(price)} | 30% {fmt_price(price * 0.90)} (-10%) "
-             f"| 20% {fmt_price(price * 0.80)} (-20%)"]
+             f"   🟢 Achat 50% {fmt_price(price)} | 30% {fmt_price(price * 0.94)} (-6%) "
+             f"| 20% {fmt_price(price * 0.88)} (-12%)"]
     for idx, (label, target) in enumerate(levels):
-        tag = " (ATH)" if (ath and abs(target - ath) < 1e-12) else ""
         pct = (target / price - 1) * 100
         last = idx == len(levels) - 1
         sell_txt = "le solde" if last else f"{sells[idx]}%"
-        lines.append(f"   🎯 {label} {fmt_price(target)} ({pct:+.0f}%){tag} → vendre {sell_txt}")
-    sl = price * 0.7
-    lines.append(f"   🛑 SL {fmt_price(sl)} (-30%) → tout sortir")
+        lines.append(f"   🎯 {label} {fmt_price(target)} ({pct:+.0f}%) → vendre {sell_txt}")
+    sl = price * (1 - SL_PCT / 100)
+    lines.append(f"   🛑 SL {fmt_price(sl)} (-{SL_PCT:.0f}%) → tout sortir")
     if levels and levels[0][1] > sl:
         rr = (levels[0][1] - price) / (price - sl)
         lines.append(f"   📐 R/R TP1 ≈ {rr:.1f} | risquer ≤ 1-2% du portefeuille")
@@ -1603,6 +1601,7 @@ def main():
     # garde-fou regime marche : SOL en forte baisse = tout bleed, on ne prend rien
     regime_note = None
     candidates = []
+    funnel = {}
     if args.sol_skip is not None and sol_chg is not None and sol_chg < args.sol_skip:
         regime_note = (f"🛑 Régime baissier : SOL {sol_chg:+.1f}%/24h "
                        f"(seuil {args.sol_skip}%) — pas de nouveaux picks")
